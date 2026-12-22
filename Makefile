@@ -50,7 +50,8 @@ shell: ## Powłoka w kontenerze backendu
 backup: ## Spójna kopia bazy do ./backups (także w trakcie pracy aplikacji)
 	@mkdir -p backups && echo '*' > backups/.gitignore
 	@file=backups/frog_home-$$(date +%Y%m%d-%H%M%S).db; \
-		$(COMPOSE) exec -T backend python -m app.backup > $$file && echo "Kopia: $$file"
+		$(COMPOSE) exec -T backend python -m app.backup > $$file.tmp \
+		&& mv $$file.tmp $$file && echo "Kopia: $$file" || (rm -f $$file.tmp; exit 1)
 
 restore: ## Przywróć bazę: make restore FILE=backups/xxx.db
 	@test -f "$(FILE)" || (echo "Podaj istniejący plik: make restore FILE=backups/xxx.db" && exit 1)
