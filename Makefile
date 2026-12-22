@@ -1,6 +1,6 @@
 COMPOSE     = docker compose
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
-PORT       ?= 8080
+PORT       ?= 8090
 
 .DEFAULT_GOAL := help
 

@@ -52,9 +52,28 @@ def alert_title(name: str) -> str:
 
 
 def chore_status(
-    name: str, interval: str, last_done: date | None, created_on: date, today: date
+    name: str,
+    interval: str,
+    last_done: date | None,
+    created_on: date,
+    today: date,
+    due_override: date | None = None,
 ) -> ChoreStatus:
     title = alert_title(name)
+
+    if interval not in PERIODIC_INTERVALS and interval not in DEADLINE_INTERVALS:
+        raise ValueError(f"Unknown interval: {interval}")
+
+    if due_override is not None:
+        # Termin podany ręcznie ma pierwszeństwo przed interwałem (do najbliższego wykonania).
+        overdue = today >= due_override
+        return ChoreStatus(
+            done=last_done is not None and not overdue,
+            due_date=due_override,
+            overdue=overdue,
+            alert_title=title,
+            alert_subtitle=f"Termin: {due_override.day}.{due_override.month:02d}.{due_override.year}",
+        )
 
     if interval in PERIODIC_INTERVALS:
         _, weeks, months = PERIODIC_INTERVALS[interval]
@@ -76,9 +95,10 @@ def chore_status(
         month_start = today.replace(day=1)
         deadline = today.replace(day=day)
         done = last_done is not None and last_done >= month_start
-        # A chore added after this month's deadline starts counting next month.
-        overdue = not done and today > deadline and created_on <= deadline
-        due = add_months(deadline, 1) if done or created_on > deadline else deadline
+        # Not ticked this month and the deadline has passed → alert, even for a chore added
+        # after the deadline (the user knows whether this month's payment was made).
+        overdue = not done and today > deadline
+        due = add_months(deadline, 1) if done else deadline
         return ChoreStatus(
             done=done,
             due_date=due,

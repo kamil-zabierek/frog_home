@@ -5,6 +5,8 @@ services:
     environment:
       APP_TIMEZONE: Europe/Warsaw
       TZ: Europe/Warsaw
+      # 1 = ciasteczko logowania tylko przez HTTPS (ustaw na serwerze za HTTPS).
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
     volumes:
       - frog_data:/data
     healthcheck:

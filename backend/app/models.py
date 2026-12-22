@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -16,6 +16,37 @@ class ShoppingItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class KnownProduct(Base):
+    """Produkt dodany kiedyś do listy zakupów — źródło podpowiedzi przy wpisywaniu."""
+
+    __tablename__ = "known_products"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Nazwa znormalizowana (małe litery, bez spacji na brzegach) — unikalność bez względu na wielkość liter.
+    name_key: Mapped[str] = mapped_column(String(200), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(40), default="inne")
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    last_used: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AppFlag(Base):
+    """Jednorazowe kroki już wykonane na tej bazie (np. wgranie domyślnych produktów)."""
+
+    __tablename__ = "app_flags"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+
+
+class CategoryOrder(Base):
+    """Kolejność kategorii ustawiona przez użytkownika (przeciąganie)."""
+
+    __tablename__ = "category_order"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+
+
 class Chore(Base):
     __tablename__ = "chores"
 
@@ -23,6 +54,14 @@ class Chore(Base):
     name: Mapped[str] = mapped_column(String(200))
     interval: Mapped[str] = mapped_column(String(40))
     created_on: Mapped[date] = mapped_column(Date)
+    # Termin ustawiony ręcznie (zamiast wyliczonego z interwału); kasowany po wykonaniu.
+    due_override: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Kategoria z kalendarza (osoba) — opcjonalna.
+    person: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Pokazuj termin czynności w kalendarzu.
+    in_calendar: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Przypomnienie N dni przed terminem (1/3/5/7/14).
+    reminder_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     logs: Mapped[list["ChoreLog"]] = relationship(
         back_populates="chore",
@@ -41,5 +80,68 @@ class ChoreLog(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     chore_id: Mapped[int] = mapped_column(ForeignKey("chores.id", ondelete="CASCADE"))
     done_on: Mapped[date] = mapped_column(Date)
+    # Ręczny termin skasowany przez to wykonanie — przywracany przy cofnięciu.
+    cleared_due_override: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     chore: Mapped[Chore] = relationship(back_populates="logs")
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    person: Mapped[str] = mapped_column(String(40))
+    start_date: Mapped[date] = mapped_column(Date, index=True)
+    # Ostatni dzień wydarzenia (dla kilkudniowych); dla jednodniowych równy start_date.
+    end_date: Mapped[date] = mapped_column(Date, index=True)
+    # "HH:MM"; brak = wydarzenie całodniowe.
+    start_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    end_time: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    note: Mapped[str] = mapped_column(String(1000), default="")
+    # Przypomnienie N dni przed początkiem (1/3/5/7/14).
+    reminder_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(60), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    # Administrator może dodawać i usuwać użytkowników oraz zmieniać ich hasła.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class UserSession(Base):
+    """Sesja logowania; w ciasteczku jest losowy token, w bazie tylko jego skrót."""
+
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime)
+
+    user: Mapped[User] = relationship()
+
+
+class ReminderDismissal(Base):
+    """Użytkownik zamknął przypomnienie (OK) dla danego terminu — inni nadal je widzą."""
+
+    __tablename__ = "reminder_dismissals"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "item_id", "due_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # "event" | "chore"
+    item_id: Mapped[int] = mapped_column(Integer)
+    due_date: Mapped[date] = mapped_column(Date)
+
+
+class AppSetting(Base):
+    """Proste ustawienia aplikacji klucz → wartość (JSON), np. lokalizacja pogody."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000))

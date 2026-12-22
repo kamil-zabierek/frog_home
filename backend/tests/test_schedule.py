@@ -59,7 +59,21 @@ def test_deadline_paid_this_month():
     assert st.overdue
 
 
-def test_deadline_chore_added_after_deadline_waits_for_next_month():
-    st = chore_status("X", "by_day_10", None, date(2026, 12, 22), date(2026, 12, 22))
-    assert not st.overdue
-    assert st.due_date == date(2027, 1, 10)
+def test_deadline_chore_added_after_deadline_alerts_this_month():
+    # Dodana 22.12, płatność „do 5.” niezaznaczona w grudniu → alert od razu.
+    st = chore_status("X", "by_day_5", None, date(2026, 12, 22), date(2026, 12, 22))
+    assert st.overdue and not st.done
+    assert st.due_date == date(2026, 12, 5)
+    # Po zaznaczeniu — następny termin w styczniu.
+    st = chore_status("X", "by_day_5", date(2026, 12, 22), date(2026, 12, 22), date(2026, 12, 22))
+    assert st.done and not st.overdue
+    assert st.due_date == date(2027, 1, 5)
+
+
+def test_manual_due_date_overrides_interval():
+    created = date(2026, 12, 22)
+    st = chore_status("Szczepienie Hesi", "yearly", None, created, date(2026, 12, 22), date(2027, 10, 30))
+    assert st.due_date == date(2027, 10, 30) and not st.overdue
+    st = chore_status("Szczepienie Hesi", "yearly", None, created, date(2027, 10, 30), date(2027, 10, 30))
+    assert st.overdue
+    assert st.alert_subtitle == "Termin: 30.10.2027"
