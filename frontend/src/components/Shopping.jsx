@@ -94,6 +94,7 @@ export default function Shopping() {
               <li key={item.id} className="list-item">
                 <button className="item-main" onClick={() => toggle(item)}>
                   <span className="checkbox" />
+                  <CategoryIcon category={item.category} size={28} />
                   <span className="item-name">{item.name}</span>
                 </button>
                 <button className="icon-btn" onClick={() => remove(item)} aria-label="Usuń">
@@ -119,7 +120,7 @@ export default function Shopping() {
               <li key={item.id} className="list-item done">
                 <button className="item-main" onClick={() => toggle(item)}>
                   <span className="checkbox checked">✓</span>
-                  <CategoryIcon category={item.category} size={22} />
+                  <CategoryIcon category={item.category} size={28} />
                   <span className="item-name">{item.name}</span>
                   <span className="muted">{labels[item.category]}</span>
                 </button>
