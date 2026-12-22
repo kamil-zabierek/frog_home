@@ -1,0 +1,28 @@
+[
+  {
+    "key": "kamil",
+    "label": "Kamil",
+    "color": "#43a047"
+  },
+  {
+    "key": "martyna",
+    "label": "Martyna",
+    "color": "#ec407a"
+  },
+  {
+    "key": "dzieci",
+    "label": "Dzieci",
+    "color": "#1e88e5"
+  },
+  {
+    "key": "hesia",
+    "label": "Hesia",
+    "color": "#8d6e63"
+  },
+  {
+    "key": "razem",
+    "label": "Razem",
+    "color": "#fbc02d",
+    "default": true
+  }
+]

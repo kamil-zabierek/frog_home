@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import ReminderSelect from "./ReminderSelect.jsx";
+import { defaultKey } from "../defaults.js";
 
 /** Okno dodawania / edycji wydarzenia. `event` z `id` = edycja, bez = nowe. */
 export default function EventForm({ event, people, onClose, onSaved }) {
   const isEdit = Boolean(event.id);
   const [title, setTitle] = useState(event.title ?? "");
-  const [person, setPerson] = useState(event.person ?? "razem");
+  const [person, setPerson] = useState(event.person ?? defaultKey(people));
   const [startDate, setStartDate] = useState(event.start_date);
   const [endDate, setEndDate] = useState(event.end_date ?? event.start_date);
   const [allDay, setAllDay] = useState(isEdit ? !event.start_time : true);

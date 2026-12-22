@@ -3,6 +3,7 @@ from datetime import date, datetime
 from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .constants import DEFAULT_CATEGORY
 from .database import Base
 
 
@@ -11,7 +12,7 @@ class ShoppingItem(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    category: Mapped[str] = mapped_column(String(40), default="inne")
+    category: Mapped[str] = mapped_column(String(40), default=DEFAULT_CATEGORY)
     bought: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -25,17 +26,9 @@ class KnownProduct(Base):
     # Nazwa znormalizowana (małe litery, bez spacji na brzegach) — unikalność bez względu na wielkość liter.
     name_key: Mapped[str] = mapped_column(String(200), unique=True)
     name: Mapped[str] = mapped_column(String(200))
-    category: Mapped[str] = mapped_column(String(40), default="inne")
+    category: Mapped[str] = mapped_column(String(40), default=DEFAULT_CATEGORY)
     uses: Mapped[int] = mapped_column(Integer, default=0)
     last_used: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-
-
-class AppFlag(Base):
-    """Jednorazowe kroki już wykonane na tej bazie (np. wgranie domyślnych produktów)."""
-
-    __tablename__ = "app_flags"
-
-    key: Mapped[str] = mapped_column(String(80), primary_key=True)
 
 
 class CategoryOrder(Base):
@@ -109,7 +102,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(60), unique=True)
     password_hash: Mapped[str] = mapped_column(String(200))
-    # Administrator może dodawać i usuwać użytkowników oraz zmieniać ich hasła.
+    # Administrator zarządza użytkownikami, bazą produktów i lokalizacją pogody.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -164,3 +157,17 @@ class Recipe(Base):
     image_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     image_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class RecipeCategory(Base):
+    """Kategoria przepisów — edytowalna w aplikacji; stan początkowy z recipe_categories.json."""
+
+    __tablename__ = "recipe_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Stały identyfikator zapisany w przepisach (Recipe.category); nie zmienia się przy edycji nazwy.
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    label: Mapped[str] = mapped_column(String(80))
+    # Pokazywane na kafelku przepisu bez zdjęcia.
+    emoji: Mapped[str] = mapped_column(String(16))
+    position: Mapped[int] = mapped_column(Integer, default=0)

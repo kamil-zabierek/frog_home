@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { api } from "../api.js";
 import { usePolling } from "../usePolling.js";
-import CategoryIcon from "../icons/CategoryIcon.jsx";
+import CategoryIcon from "./CategoryIcon.jsx";
+import { defaultKey } from "../defaults.js";
 
 export default function Shopping() {
   const { data: serverCategories, reload: reloadCategories } = usePolling("/categories");
   const { data: items, error, reload } = usePolling("/shopping");
   const { data: products, reload: reloadProducts } = usePolling("/products");
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("inne");
+  // null = domyślna kategoria (z JSON), dopóki użytkownik nie wybierze innej.
+  const [pickedCategory, setCategory] = useState(null);
   const [saving, setSaving] = useState(false);
   // Podpowiedzi zapamiętanych produktów pod polem nazwy.
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -20,6 +22,7 @@ export default function Shopping() {
   // Kolejność w trakcie przeciągania i zapisu; null = kolejność z serwera.
   const [localOrder, setLocalOrder] = useState(null);
   const categories = localOrder ?? serverCategories;
+  const category = pickedCategory ?? defaultKey(categories);
 
   function startDrag(e, key) {
     e.preventDefault();
@@ -188,7 +191,7 @@ export default function Shopping() {
                       pickSuggestion(p);
                     }}
                   >
-                    <CategoryIcon category={p.category} size={24} />
+                    <CategoryIcon category={p.category} categories={categories} size={24} />
                     <span className="item-name">{p.name}</span>
                     <button
                       type="button"
@@ -235,7 +238,7 @@ export default function Shopping() {
                 className={`category-chip ${dragKey === c.key ? "dragging" : ""}`}
                 onPointerDown={(e) => startDrag(e, c.key)}
               >
-                <CategoryIcon category={c.key} size={36} />
+                <CategoryIcon category={c.key} categories={categories} size={36} />
                 <span>{c.label}</span>
               </div>
             ) : (
@@ -247,7 +250,7 @@ export default function Shopping() {
                 className={`category-chip ${category === c.key ? "selected" : ""}`}
                 onClick={() => setCategory(c.key)}
               >
-                <CategoryIcon category={c.key} size={36} />
+                <CategoryIcon category={c.key} categories={categories} size={36} />
                 <span>{c.label}</span>
               </button>
             )
@@ -272,7 +275,7 @@ export default function Shopping() {
               <li key={item.id} className="list-item">
                 <button className="item-main" onClick={() => toggle(item)}>
                   <span className="checkbox" />
-                  <CategoryIcon category={item.category} size={28} />
+                  <CategoryIcon category={item.category} categories={categories} size={28} />
                   <span className="item-name">{item.name}</span>
                 </button>
                 <button className="icon-btn" onClick={() => remove(item)} aria-label="Usuń">
@@ -298,7 +301,7 @@ export default function Shopping() {
               <li key={item.id} className="list-item done">
                 <button className="item-main" onClick={() => toggle(item)}>
                   <span className="checkbox checked">✓</span>
-                  <CategoryIcon category={item.category} size={28} />
+                  <CategoryIcon category={item.category} categories={categories} size={28} />
                   <span className="item-name">{item.name}</span>
                   <span className="muted">{labels[item.category]}</span>
                 </button>

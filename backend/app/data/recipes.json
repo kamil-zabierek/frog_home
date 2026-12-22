@@ -1,0 +1,46 @@
+[
+  {
+    "title": "Ciasto na pizzę (cienkie)",
+    "category": "ciasta",
+    "servings": "3 cienkie pizze",
+    "source": "https://www.kwestiasmaku.com/kuchnia_wloska/pizza/pizza/przepisy.html",
+    "ingredients": [
+      "250 g mąki pszennej",
+      "150 ml ciepłej wody",
+      "25 g świeżych drożdży (albo 7 g drożdży instant)",
+      "1 łyżeczka soli",
+      "½ łyżeczki cukru",
+      "1 łyżka oliwy z oliwek"
+    ],
+    "steps": [
+      "Zaczyn: drożdże (w temperaturze pokojowej) rozpuść w 60 ml ciepłej wody, dodaj cukier i 3 łyżki mąki. Odstaw na 15 minut w ciepłe miejsce, aż urośnie.",
+      "Resztę mąki przesiej do miski i wymieszaj z solą. Zrób dołek, wlewaj stopniowo zaczyn i pozostałą wodę, mieszając i zgarniając mąkę do środka. Na koniec dodaj oliwę.",
+      "Wyrabiaj 10–15 minut (ręcznie albo mikserem z hakiem). Przykryj ściereczką i zostaw na ok. 1,5 godziny do wyrośnięcia.",
+      "Krótko (1–2 minuty) przegnieć ciasto, podziel na 3 części i każdą rozwałkuj cienko, podsypując mąką. Przełóż na blachy posmarowane oliwą.",
+      "Nagrzej piekarnik do maksimum (co najmniej 250 °C). Nałóż sos i dodatki.",
+      "Piecz ok. 10–12 minut."
+    ]
+  },
+  {
+    "title": "Naleśniki",
+    "category": "ciasta",
+    "servings": "8 sztuk",
+    "source": "https://www.kwestiasmaku.com/kuchnia_polska/nalesniki/nalesniki.html",
+    "ingredients": [
+      "1 szklanka mąki pszennej",
+      "1 szklanka mleka",
+      "¾ szklanki wody (może być gazowana) albo mleka",
+      "2 duże jajka (albo 3 mniejsze)",
+      "szczypta soli",
+      "3 łyżki oleju lub roztopionego masła",
+      "na słodko: 1 łyżka cukru lub cukru wanilinowego"
+    ],
+    "steps": [
+      "Do miski wsyp mąkę, wlej mleko i wodę. Wymieszaj trzepaczką lub krótko zmiksuj na gładkie ciasto bez grudek.",
+      "Dodaj jajka, sól i olej (albo roztopione masło) i znów krótko wymieszaj.",
+      "Rozgrzej patelnię. Wlej łyżką wazową niewielką porcję ciasta i obracając patelnią, rozprowadź je cienko po całym dnie.",
+      "Smaż, aż spód się zrumieni i ciasto zetnie, potem przewróć łopatką i usmaż drugą stronę.",
+      "Powtarzaj, aż skończy się ciasto."
+    ]
+  }
+]

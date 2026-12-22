@@ -22,14 +22,36 @@ Na telefonach i tablecie otwórz `http://<IP-komputera>:8080` (w sieci domowej).
 | `make backup` | kopia bazy do `./backups` |
 | `make restore FILE=...` | przywrócenie bazy |
 
+## Logowanie i użytkownicy
+
+Na pustej bazie powstaje konto administratora: login `admin`, hasło `admin`. Każdy zmienia swoją nazwę i hasło w menu 👤 (*Zmień nazwę* / *Zmień hasło*).
+Administrator (⚙️ w nagłówku) zakłada i usuwa konta, ustawia hasła, nadaje rolę administratora, zarządza bazą produktów i lokalizacją pogody.
+
+## Dane startowe
+
+Słowniki i dane początkowe są w plikach JSON w `backend/app/data/` (nic nie jest wpisane na sztywno w kodzie Pythona):
+
+| Plik | Zawartość |
+|---|---|
+| `shopping_categories.json` | kategorie zakupów: kolejność, plik ikony (`icon`), domyślna (`"default": true`) |
+| `icons/*.svg` | ikony kategorii zakupów |
+| `products.json` | podpowiedzi produktów wg kategorii |
+| `recipe_categories.json` | kategorie przepisów z emoji (stan początkowy, dalej edytowane w aplikacji) |
+| `recipes.json` | przepisy startowe |
+| `chore_intervals.json` | interwały czynności |
+| `calendar_people.json` | osoby kalendarza, kolory, domyślna (`"default": true`) |
+| `reminder_options.json` | opcje przypomnień (ile dni przed terminem) |
+
+Przy starcie każda **pusta** tabela (konto, produkty, kategorie przepisów, przepisy) dostaje dane z JSON; tabel z danymi nie rusza. Migracji nie ma: po zmianie modeli bazę stawia się od zera (`make backup`, `docker compose down -v`, `make up`).
+
 ## Funkcje
 
-- **Zakupy** – produkt + kategoria (15 kategorii z ikonami), odhaczanie, czyszczenie kupionych.
-- **Czynności** – nazwa, interwał, odznaczanie (kliknięcie odznaczonej cofa ostatnie wykonanie).
-  Interwały: co tydzień, co dwa tygodnie, co miesiąc, co dwa/trzy miesiące, co roku, do 5./10. dnia miesiąca.
-- **Alerty** – czerwona belka na górze dla zaległych czynności, zamykana wyłącznie przyciskiem *Wykonano*.
-  - okresowe: alert, gdy od ostatniego wykonania (lub dodania) minął interwał,
-  - „do N. dnia miesiąca”: alert od N+1 dnia, jeśli w bieżącym miesiącu nie odznaczono.
-- **Kalendarz** – wkrótce.
+- **Pogoda** – bieżąca, 24 h, 7 dni i opady (Open-Meteo); lokalizacja ustawiana w zakładce. Tylko w przeglądarce.
+- **Kalendarz** – rok / miesiąc / tydzień, wydarzenia z osobą (kolor), godzinami i przypomnieniem; terminy czynności „w kalendarzu”.
+- **Zakupy** – produkt + kategoria z ikoną, podpowiedzi z bazy produktów, odhaczanie, własna kolejność kategorii.
+- **Przepisy** – zdjęcie (bez zdjęcia: emoji kategorii), składniki i kroki; kategorie dodaje się i edytuje przyciskiem *Kategorie*.
+- **Czynności** – interwały okresowe, „do N. dnia miesiąca” i jednorazowe; osoba, przypomnienie, termin ręczny, cofanie wykonania.
+- **Alerty i przypomnienia** – czerwona belka dla zaległych czynności, kolorowe paski przed terminem.
+- **Aplikacja na Androida** (`make apk`) – powiadomienia systemowe o terminach.
 
-Dane odświeżają się na wszystkich urządzeniach co 15 s. Strefa czasowa: `Europe/Warsaw`.
+Zmiany pojawiają się od razu na wszystkich otwartych urządzeniach. Strefa czasowa: `Europe/Warsaw`.

@@ -29,7 +29,7 @@ function resizeImage(file) {
 export default function RecipeForm({ recipe, categories, onClose, onSaved }) {
   const isEdit = Boolean(recipe.id);
   const [title, setTitle] = useState(recipe.title ?? "");
-  const [category, setCategory] = useState(recipe.category ?? categories[0]?.key ?? "zupy");
+  const [category, setCategory] = useState(recipe.category ?? categories[0]?.key ?? "");
   const [servings, setServings] = useState(recipe.servings ?? "");
   const [source, setSource] = useState(recipe.source ?? "");
   const [ingredients, setIngredients] = useState((recipe.ingredients ?? []).join("\n"));

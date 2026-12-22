@@ -5,6 +5,7 @@ import Chores from "./components/Chores.jsx";
 import CalendarView from "./components/CalendarView.jsx";
 import Login from "./components/Login.jsx";
 import PasswordForm from "./components/PasswordForm.jsx";
+import UsernameForm from "./components/UsernameForm.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
 import Weather from "./components/Weather.jsx";
 import Recipes from "./components/Recipes.jsx";
@@ -40,18 +41,24 @@ export default function App() {
 
   if (user === undefined) return null;
   if (user === null) return <Login onLogin={setUser} />;
-  return <Home user={user} onLogout={() => setUser(null)} />;
+  return <Home user={user} onUserChange={setUser} />;
 }
 
-function UserMenu({ user, onLogout }) {
+function UserMenu({ user, onUserChange }) {
   const [open, setOpen] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  // null | "username" | "password" | "settings"
+  const [dialog, setDialog] = useState(null);
+  const close = () => setDialog(null);
+
+  function show(name) {
+    setOpen(false);
+    setDialog(name);
+  }
 
   async function logout() {
     await api.post("/auth/logout").catch(() => {});
     await clearNotifications().catch(() => {});
-    onLogout();
+    onUserChange(null);
   }
 
   return (
@@ -59,7 +66,7 @@ function UserMenu({ user, onLogout }) {
       {user.is_admin && (
         <button
           className="admin-btn"
-          onClick={() => setAdminOpen(true)}
+          onClick={() => show("settings")}
           aria-label="Administracja"
           title="Ustawienia: użytkownicy i baza produktów"
         >
@@ -71,24 +78,19 @@ function UserMenu({ user, onLogout }) {
       </button>
       {open && (
         <div className="user-dropdown" onMouseLeave={() => setOpen(false)}>
-          <button
-            onClick={() => {
-              setOpen(false);
-              setChangingPassword(true);
-            }}
-          >
-            Zmień hasło
-          </button>
+          <button onClick={() => show("username")}>Zmień nazwę</button>
+          <button onClick={() => show("password")}>Zmień hasło</button>
           <button onClick={logout}>Wyloguj</button>
         </div>
       )}
-      {changingPassword && <PasswordForm onClose={() => setChangingPassword(false)} />}
-      {adminOpen && <AdminPanel me={user} onClose={() => setAdminOpen(false)} />}
+      {dialog === "username" && <UsernameForm user={user} onSaved={onUserChange} onClose={close} />}
+      {dialog === "password" && <PasswordForm onClose={close} />}
+      {dialog === "settings" && <AdminPanel me={user} onClose={close} />}
     </div>
   );
 }
 
-function Home({ user, onLogout }) {
+function Home({ user, onUserChange }) {
   const [tab, setTab] = useState(initialTab);
   // Zwiększane po każdej zmianie czynności, żeby lista i belka alertów odświeżyły się razem.
   const [choresVersion, setChoresVersion] = useState(0);
@@ -143,7 +145,7 @@ function Home({ user, onLogout }) {
               </button>
             ))}
           </nav>
-          <UserMenu user={user} onLogout={onLogout} />
+          <UserMenu user={user} onUserChange={onUserChange} />
         </header>
       </div>
       <main className="content">

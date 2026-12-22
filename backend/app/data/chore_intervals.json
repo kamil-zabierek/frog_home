@@ -1,0 +1,52 @@
+[
+  {
+    "key": "once",
+    "label": "jednorazowa"
+  },
+  {
+    "key": "weekly",
+    "label": "co tydzień",
+    "weeks": 1,
+    "months": 0
+  },
+  {
+    "key": "biweekly",
+    "label": "co dwa tygodnie",
+    "weeks": 2,
+    "months": 0
+  },
+  {
+    "key": "monthly",
+    "label": "co miesiąc",
+    "weeks": 0,
+    "months": 1
+  },
+  {
+    "key": "bimonthly",
+    "label": "co dwa miesiące",
+    "weeks": 0,
+    "months": 2
+  },
+  {
+    "key": "quarterly",
+    "label": "co trzy miesiące",
+    "weeks": 0,
+    "months": 3
+  },
+  {
+    "key": "yearly",
+    "label": "co roku",
+    "weeks": 0,
+    "months": 12
+  },
+  {
+    "key": "by_day_5",
+    "label": "do 5. dnia miesiąca",
+    "by_day_of_month": 5
+  },
+  {
+    "key": "by_day_10",
+    "label": "do 10. dnia miesiąca",
+    "by_day_of_month": 10
+  }
+]

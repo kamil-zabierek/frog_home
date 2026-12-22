@@ -10,10 +10,21 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app import database, main
-from app.constants import CATEGORY_KEYS
-from app.default_products import DEFAULT_PRODUCTS
 from app import models
-from app.seed import migrate_categories_v2, migrate_categories_v3, migrate_products_v4, seed_products
+from app.constants import load_json
+from app.seed import seed
+
+
+PRODUCTS = load_json("products.json")
+# Czynności nie mają danych startowych — testy zakładają sobie stały zestaw.
+TEST_CHORES = [
+    {"name": "Sprzątanie łazienki", "interval": "biweekly"},
+    {"name": "Czyszczenie wentylacji", "interval": "bimonthly"},
+    {"name": "Czyszczenie suszarki", "interval": "quarterly"},
+    {"name": "Czyszczenie zmywarki", "interval": "quarterly"},
+    {"name": "Płatność za przedszkole", "interval": "by_day_5"},
+    {"name": "Płatność za żłobek", "interval": "by_day_5"},
+]
 
 engine = create_engine(
     "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -38,7 +49,10 @@ def client(monkeypatch):
     main.app.dependency_overrides[original_get_today] = lambda: today["value"]
     with TestClient(main.app) as c:
         c.today = today
-        assert c.post("/api/auth/login", json={"username": "Kamil", "password": "Kamil"}).status_code == 200
+        with TestSession() as db:
+            db.add_all(models.Chore(created_on=today["value"], **ch) for ch in TEST_CHORES)
+            db.commit()
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "admin"}).status_code == 200
         yield c
     main.app.dependency_overrides.clear()
 
@@ -81,22 +95,15 @@ def test_shopping_no_duplicates(client):
     assert r.status_code == 409
 
 
-def test_default_products_list():
-    assert set(DEFAULT_PRODUCTS) == CATEGORY_KEYS
-    assert all(len(names) >= 5 for names in DEFAULT_PRODUCTS.values())
-    all_names = [n.lower() for names in DEFAULT_PRODUCTS.values() for n in names]
-    assert len(all_names) == len(set(all_names)), "nazwy muszą być unikalne"
-
-
-def test_default_products_seeded_once(client):
+def test_products_seeded_from_json(client):
     products = client.get("/api/products").json()
-    assert len(products) == sum(map(len, DEFAULT_PRODUCTS.values()))
+    assert len(products) == sum(map(len, PRODUCTS.values()))
     banany = next(p for p in products if p["name"] == "Banany")
     assert banany["category"] == "owoce"
-    # Zapomniany produkt nie wraca przy kolejnym starcie.
+    # Zapomniany produkt nie wraca przy kolejnym starcie (tabela nie jest pusta).
     client.delete(f"/api/products/{banany['id']}")
     with TestSession() as db:
-        seed_products(db)
+        seed(db)
     assert "Banany" not in [p["name"] for p in client.get("/api/products").json()]
 
 
@@ -249,21 +256,6 @@ def test_chore_person_validation(client):
     assert r.status_code == 422
 
 
-def test_add_missing_columns():
-    from sqlalchemy import create_engine as ce, inspect, text
-
-    eng = ce("sqlite://")
-    with eng.begin() as conn:
-        conn.execute(text("CREATE TABLE chores (id INTEGER PRIMARY KEY, name VARCHAR(200), "
-                          "interval VARCHAR(40), created_on DATE)"))
-        conn.execute(text("INSERT INTO chores VALUES (1, 'A', 'weekly', '2026-12-01')"))
-    database.add_missing_columns(eng)
-    cols = {c["name"] for c in inspect(eng).get_columns("chores")}
-    assert {"due_override", "person", "in_calendar"} <= cols
-    with eng.connect() as conn:
-        assert conn.execute(text("SELECT in_calendar, person FROM chores")).one() == (0, None)
-
-
 def test_event_reminders(client):
     client.today["value"] = date(2026, 12, 20)
     ev = client.post(
@@ -327,7 +319,6 @@ def test_chore_reminders(client):
     assert client.post("/api/reminders/xyz/1/dismiss").status_code == 404
 
 
-
 def test_requires_login(client):
     client.post("/api/auth/logout")
     assert client.get("/api/health").status_code == 200
@@ -337,60 +328,19 @@ def test_requires_login(client):
     assert client.post("/api/shopping", json={"name": "X"}).status_code == 401
 
 
-def test_login_logout_and_users(client):
-    assert client.get("/api/auth/me").json()["username"] == "Kamil"
-    client.post("/api/auth/logout")
-    assert client.post("/api/auth/login", json={"username": "Dom", "password": "zle"}).status_code == 401
-    assert client.post("/api/auth/login", json={"username": "nikt", "password": "nikt"}).status_code == 401
-    # Login bez względu na wielkość liter.
-    r = client.post("/api/auth/login", json={"username": "martyna", "password": "Martyna"})
-    assert r.status_code == 200 and r.json()["username"] == "Martyna"
-    assert client.post("/api/auth/login", json={"username": "Dom", "password": "Dom"}).status_code == 200
-
-
-def test_change_password(client):
-    other = TestClient(main.app)  # druga przeglądarka tego samego użytkownika
-    other.post("/api/auth/login", json={"username": "Kamil", "password": "Kamil"})
-    assert other.get("/api/auth/me").status_code == 200
-
-    bad = client.post("/api/auth/password", json={"current_password": "zle", "new_password": "noweHaslo1"})
-    assert bad.status_code == 400
-    short = client.post("/api/auth/password", json={"current_password": "Kamil", "new_password": "abc"})
-    assert short.status_code == 422
-    ok = client.post("/api/auth/password", json={"current_password": "Kamil", "new_password": "noweHaslo1"})
-    assert ok.status_code == 204
-    assert client.get("/api/auth/me").status_code == 200  # bieżąca sesja zostaje
-    assert other.get("/api/auth/me").status_code == 401  # inne urządzenia wylogowane
-
-    client.post("/api/auth/logout")
-    assert client.post("/api/auth/login", json={"username": "Kamil", "password": "Kamil"}).status_code == 401
-    assert client.post("/api/auth/login", json={"username": "Kamil", "password": "noweHaslo1"}).status_code == 200
-
-
-def test_reminders_per_user_chores_shared(client):
-    client.today["value"] = date(2026, 12, 22)
-    ev = client.post("/api/events", json={"title": "Wigilia", "person": "razem",
-                                          "start_date": "2026-12-24", "reminder_days": 3}).json()
-    martyna = TestClient(main.app)
-    martyna.post("/api/auth/login", json={"username": "Martyna", "password": "Martyna"})
-
-    # Kamil klika OK — Martyna nadal widzi przypomnienie.
-    client.post(f"/api/reminders/event/{ev['id']}/dismiss")
-    assert client.get("/api/reminders").json() == []
-    assert [r["title"] for r in martyna.get("/api/reminders").json()] == ["Wigilia"]
-
-    # Czynność: „Wykonano” u jednego znika u obojga.
-    client.today["value"] = date(2026, 12, 11)
-    chore_id = client.get("/api/alerts").json()[0]["chore_id"]
-    martyna.post(f"/api/chores/{chore_id}/done")
-    assert chore_id not in [a["chore_id"] for a in client.get("/api/alerts").json()]
+def login_as(client, username: str, password: str = "haslo123") -> TestClient:
+    """Zakłada konto (jako zalogowany admin) i zwraca nowego klienta zalogowanego na nie."""
+    assert client.post("/api/admin/users", json={"username": username, "password": password}).status_code == 201
+    other = TestClient(main.app)
+    assert other.post("/api/auth/login", json={"username": username, "password": password}).status_code == 200
+    return other
 
 
 def test_roles_and_admin_user_management(client):
     me = client.get("/api/auth/me").json()
-    assert me["username"] == "Kamil" and me["is_admin"]
+    assert me["username"] == "admin" and me["is_admin"]
     users = client.get("/api/admin/users").json()
-    assert [(u["username"], u["is_admin"]) for u in users] == [("Dom", False), ("Kamil", True), ("Martyna", False)]
+    assert [(u["username"], u["is_admin"]) for u in users] == [("admin", True)]
 
     # Dodanie, zmiana roli, hasło, usunięcie.
     r = client.post("/api/admin/users", json={"username": " Babcia ", "password": "babcia123"})
@@ -417,15 +367,68 @@ def test_roles_and_admin_user_management(client):
     assert client.patch(f"/api/admin/users/{me['id']}", json={"is_admin": False}).status_code == 400
 
 
-def test_ensure_admin_for_existing_users(client):
-    with TestSession() as db:
-        from app import models
+def test_login_logout(client):
+    assert client.get("/api/auth/me").json() == {"id": 1, "username": "admin", "is_admin": True}
+    client.post("/api/auth/logout")
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "zle"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "nikt", "password": "admin"}).status_code == 401
+    # Login bez względu na wielkość liter.
+    assert client.post("/api/auth/login", json={"username": " ADMIN ", "password": "admin"}).status_code == 200
 
-        for u in db.query(models.User):
-            u.is_admin = False
-        db.commit()
-        main.ensure_admin(db)
-        assert [u.username for u in db.query(models.User).filter_by(is_admin=True)] == ["Kamil"]
+
+def test_single_default_admin(client):
+    with TestSession() as db:
+        assert [(u.username, u.is_admin) for u in db.query(models.User)] == [("admin", True)]
+
+
+def test_rename(client):
+    r = client.patch("/api/auth/me", json={"username": " Kamil "})
+    assert r.status_code == 200 and r.json()["username"] == "Kamil"
+    assert client.patch("/api/auth/me", json={"username": "  "}).status_code == 422
+    login_as(client, "Martyna")
+    assert client.patch("/api/auth/me", json={"username": "martyna"}).status_code == 409
+    assert client.patch("/api/auth/me", json={"username": "KAMIL"}).status_code == 200  # własna nazwa, inna wielkość liter
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "admin"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "kamil", "password": "admin"}).status_code == 200
+
+
+def test_change_password(client):
+    other = TestClient(main.app)  # druga przeglądarka tego samego użytkownika
+    other.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    assert other.get("/api/auth/me").status_code == 200
+
+    bad = client.post("/api/auth/password", json={"current_password": "zle", "new_password": "noweHaslo1"})
+    assert bad.status_code == 400
+    short = client.post("/api/auth/password", json={"current_password": "admin", "new_password": "abc"})
+    assert short.status_code == 422
+    ok = client.post("/api/auth/password", json={"current_password": "admin", "new_password": "noweHaslo1"})
+    assert ok.status_code == 204
+    assert client.get("/api/auth/me").status_code == 200  # bieżąca sesja zostaje
+    assert other.get("/api/auth/me").status_code == 401  # inne urządzenia wylogowane
+
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "admin"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "noweHaslo1"}).status_code == 200
+
+
+def test_reminders_per_user_chores_shared(client):
+    client.today["value"] = date(2026, 12, 22)
+    ev = client.post("/api/events", json={"title": "Wigilia", "person": "razem",
+                                          "start_date": "2026-12-24", "reminder_days": 3}).json()
+    martyna = login_as(client, "Martyna")
+
+    # Admin klika OK — Martyna nadal widzi przypomnienie.
+    client.post(f"/api/reminders/event/{ev['id']}/dismiss")
+    assert client.get("/api/reminders").json() == []
+    assert [r["title"] for r in martyna.get("/api/reminders").json()] == ["Wigilia"]
+
+    # Czynność: „Wykonano” u jednego znika u obojga.
+    client.today["value"] = date(2026, 12, 11)
+    chore_id = client.get("/api/alerts").json()[0]["chore_id"]
+    martyna.post(f"/api/chores/{chore_id}/done")
+    assert chore_id not in [a["chore_id"] for a in client.get("/api/alerts").json()]
 
 
 def _fake_open_meteo(url, params):
@@ -471,8 +474,7 @@ def test_weather(client, monkeypatch):
     assert sum("forecast" in u for u in calls) == 1
 
     # Lokalizację ustawia tylko administrator.
-    m = TestClient(main.app)
-    m.post("/api/auth/login", json={"username": "Martyna", "password": "Martyna"})
+    m = login_as(client, "Martyna")
     assert m.put("/api/weather/location", json=found[0]).status_code == 403
     assert m.get("/api/weather").status_code == 200
 
@@ -509,7 +511,7 @@ def test_live_publishes_only_successful_changes(client):
     assert client.post("/api/chores/99999/done").status_code == 404
     assert broadcaster.version == start + 1  # nieudana zmiana nie powiadamia
 
-    client.post("/api/auth/login", json={"username": "Kamil", "password": "Kamil"})
+    client.post("/api/auth/login", json={"username": "admin", "password": "admin"})
     assert broadcaster.version == start + 1  # logowanie nie zmienia danych
 
 
@@ -592,7 +594,7 @@ def test_notifications_schedule(client):
 
 def test_admin_product_base(client):
     products = client.get("/api/admin/products").json()
-    assert len(products) == sum(map(len, DEFAULT_PRODUCTS.values()))
+    assert len(products) == sum(map(len, PRODUCTS.values()))
     keys = [p["name"].lower() for p in products]
     assert keys == sorted(keys) and "uses" in products[0]
 
@@ -615,91 +617,9 @@ def test_admin_product_base(client):
     assert client.patch("/api/admin/products/999999", json={"name": "Y"}).status_code == 404
 
     # Zwykły użytkownik nie ma dostępu.
-    client.post("/api/admin/users", json={"username": "Babcia", "password": "babcia123"})
-    with TestClient(main.app) as b:
-        b.post("/api/auth/login", json={"username": "Babcia", "password": "babcia123"})
-        assert b.get("/api/admin/products").status_code == 403
-        assert b.post("/api/admin/products", json={"name": "Z"}).status_code == 403
-
-
-def test_categories_v2_migration(client):
-    cats = [c["key"] for c in client.get("/api/categories").json()]
-    assert cats.index("przyprawy") == cats.index("konserwy") + 1
-    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert by_name["Ketchup"] == "konserwy" and by_name["Sól"] == "przyprawy" and by_name["Ocet"] == "oleje"
-
-    # Baza sprzed zmiany: produkty w „Inne”, własna kolejność kategorii bez przyprawy.
-    with TestSession() as db:
-        db.query(models.AppFlag).filter_by(key="categories_v2").delete()
-        db.query(models.KnownProduct).filter(models.KnownProduct.name_key == "oregano").delete()
-        for name in ("Ketchup", "Sól"):
-            db.query(models.KnownProduct).filter_by(name=name).one().category = "inne"
-        db.add(models.ShoppingItem(name="Sól morska", category="inne"))
-        db.add(models.ShoppingItem(name="Majonez", category="nabial"))  # ręcznie ustawiona — zostaje
-        db.add(models.ShoppingItem(name="Baterie", category="inne"))
-        db.add_all(models.CategoryOrder(key=k, position=i) for i, k in enumerate(["inne", "konserwy", "owoce"]))
-        db.commit()
-        migrate_categories_v2(db)
-        migrate_categories_v2(db)  # drugi raz nic nie zmienia
-
-    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert by_name["Ketchup"] == "konserwy" and by_name["Sól"] == "przyprawy" and by_name["Oregano"] == "przyprawy"
-    items = {i["name"]: i["category"] for i in client.get("/api/shopping").json()}
-    assert items == {"Sól morska": "przyprawy", "Majonez": "nabial", "Baterie": "inne"}
-    cats = [c["key"] for c in client.get("/api/categories").json()]
-    assert cats[:4] == ["inne", "konserwy", "przyprawy", "owoce"]
-
-
-def test_categories_v3_migration(client):
-    cats = [c["key"] for c in client.get("/api/categories").json()]
-    assert cats.index("oleje") == cats.index("przyprawy") + 1
-    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert by_name["Makaron spaghetti"] == "makarony" and "Spaghetti" not in by_name
-    assert by_name["Sos sojowy"] == "oleje" and by_name["Olej słonecznikowy"] == "oleje"
-
-    # Baza sprzed zmiany: stare nazwy makaronów, oleje w „Inne”, bez nowych podpowiedzi.
-    with TestSession() as db:
-        db.query(models.AppFlag).filter_by(key="categories_v3").delete()
-        db.query(models.KnownProduct).filter(models.KnownProduct.name_key.in_(["sorbet", "banany"])).delete()
-        spaghetti = db.query(models.KnownProduct).filter_by(name="Makaron spaghetti").one()
-        spaghetti.name, spaghetti.name_key = "Spaghetti", "spaghetti"
-        for name in ("Ocet", "Sos sojowy"):
-            db.query(models.KnownProduct).filter_by(name=name).one().category = "inne"
-        db.add(models.ShoppingItem(name="penne", category="makarony"))
-        db.add(models.ShoppingItem(name="Olej z rzepaku", category="inne"))
-        db.add(models.ShoppingItem(name="Sos sojowy", category="konserwy"))  # ręcznie ustawiona — zostaje
-        db.add_all(models.CategoryOrder(key=k, position=i) for i, k in enumerate(["przyprawy", "owoce", "inne"]))
-        db.commit()
-        migrate_categories_v3(db)
-        migrate_categories_v3(db)  # drugi raz nic nie zmienia
-
-    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert by_name["Makaron spaghetti"] == "makarony" and "Spaghetti" not in by_name
-    assert by_name["Ocet"] == "oleje" and by_name["Sos sojowy"] == "oleje"
-    assert by_name["Sorbet"] == "mrozonki"  # nowa podpowiedź z v3 wraca
-    assert "Banany" not in by_name  # usunięta wcześniej — nie wraca
-    items = {i["name"]: i["category"] for i in client.get("/api/shopping").json()}
-    assert items == {"Makaron penne": "makarony", "Olej z rzepaku": "oleje", "Sos sojowy": "konserwy"}
-    cats = [c["key"] for c in client.get("/api/categories").json()]
-    assert cats[:4] == ["przyprawy", "oleje", "owoce", "inne"]
-
-
-def test_fresh_db_keeps_default_categories(client):
-    """Migracje (przenoszenie z „Inne” po słowach kluczowych) nie mieszają w domyślnych kategoriach."""
-    expected = {n: c for c, names in DEFAULT_PRODUCTS.items() for n in names}
-    actual = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert actual == expected
-
-
-def test_products_v4_migration(client):
-    with TestSession() as db:
-        db.query(models.AppFlag).filter_by(key="products_v4").delete()
-        db.query(models.KnownProduct).filter(models.KnownProduct.name_key.in_(["oscypek", "banany"])).delete()
-        db.commit()
-        migrate_products_v4(db)
-        migrate_products_v4(db)
-    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
-    assert by_name["Oscypek"] == "nabial" and "Banany" not in by_name
+    b = login_as(client, "Babcia")
+    assert b.get("/api/admin/products").status_code == 403
+    assert b.post("/api/admin/products", json={"name": "Z"}).status_code == 403
 
 
 def test_recipes(client):
@@ -713,16 +633,9 @@ def test_recipes(client):
     assert not seeded["Naleśniki"]["has_image"]
     assert seeded["Ciasto na pizzę (cienkie)"]["category"] == "ciasta"
 
-    # Baza, do której ciasto na pizzę trafiło jeszcze do „Zapiekanek”.
-    from app.recipes import seed_recipes
     with TestSession() as db:
-        db.query(models.Recipe).filter_by(title="Ciasto na pizzę (cienkie)").one().category = "zapiekanki"
-        db.query(models.AppFlag).filter_by(key="recipes_pizza_dough_v2").delete()
-        db.commit()
-        seed_recipes(db)
-    pizza = next(r for r in client.get("/api/recipes").json() if r["title"].startswith("Ciasto na pizzę"))
-    assert pizza["category"] == "ciasta"
-    assert len(client.get("/api/recipes").json()) == 2  # nic się nie zdublowało
+        seed(db)
+    assert len(client.get("/api/recipes").json()) == 2  # ponowny start niczego nie dubluje
 
     png = "data:image/png;base64," + base64.b64encode(b"\x89PNG fake").decode()
     r = client.post("/api/recipes", json={
@@ -792,3 +705,47 @@ def test_one_time_chores(client):
     first = client.get("/api/chores").json()[0]
     r = client.patch(f"/api/chores/{first['id']}", json={"interval": "once", "due_date": None})
     assert r.json()["due_date"] is None and r.json()["interval"] == "once"
+
+
+def test_recipe_categories_crud(client):
+    cats = client.get("/api/recipe-categories").json()
+    assert cats[0] == {"key": "zupy", "label": "Zupy", "emoji": "🍲", "recipes": 0}
+    assert {c["key"]: c["recipes"] for c in cats}["ciasta"] == 2
+
+    r = client.post("/api/recipe-categories", json={"label": " Sałatki i dania z łososia ", "emoji": "🥗"})
+    assert r.status_code == 201
+    assert r.json() == {"key": "salatki_i_dania_z_lososia", "label": "Sałatki i dania z łososia", "emoji": "🥗", "recipes": 0}
+    key = r.json()["key"]
+    assert client.post("/api/recipe-categories", json={"label": "SAŁATKI I DANIA Z ŁOSOSIA", "emoji": "x"}).status_code == 409
+    assert client.post("/api/recipe-categories", json={"label": "  ", "emoji": "x"}).status_code == 422
+    assert client.post("/api/recipe-categories", json={"label": "X"}).status_code == 422  # emoji wymagane
+    assert [c["key"] for c in client.get("/api/recipe-categories").json()][-1] == key  # na końcu listy
+
+    # Przepis w nowej kategorii; nieznana kategoria odrzucona.
+    recipe = {"title": "Sałatka", "category": key, "ingredients": [], "steps": []}
+    rid = client.post("/api/recipes", json=recipe).json()["id"]
+    assert client.post("/api/recipes", json={**recipe, "category": "nie_ma"}).status_code == 422
+
+    # Edycja nazwy i emoji nie zmienia klucza zapisanego w przepisach.
+    r = client.patch(f"/api/recipe-categories/{key}", json={"label": "Sałatki", "emoji": "🥬"})
+    assert r.json() == {"key": key, "label": "Sałatki", "emoji": "🥬", "recipes": 1}
+    assert client.patch(f"/api/recipe-categories/{key}", json={"label": "zupy"}).status_code == 409
+    assert client.patch("/api/recipe-categories/nie_ma", json={"label": "Y"}).status_code == 404
+
+    # Kategorii z przepisami nie da się usunąć; pustą — tak.
+    assert client.delete(f"/api/recipe-categories/{key}").status_code == 409
+    client.delete(f"/api/recipes/{rid}")
+    assert client.delete(f"/api/recipe-categories/{key}").status_code == 204
+    assert key not in [c["key"] for c in client.get("/api/recipe-categories").json()]
+
+
+def test_reminder_options_and_icons(client):
+    assert client.get("/api/reminder-options").json() == load_json("reminder_options.json")
+    icon = client.get("/api/categories").json()[0]["icon"]
+    r = client.get(f"/api/icons/{icon}")
+    assert r.status_code == 200 and r.text.startswith("<svg")
+
+
+def test_default_category_from_json(client):
+    default = next(c["key"] for c in load_json("shopping_categories.json") if c.get("default"))
+    assert client.post("/api/shopping", json={"name": "Coś"}).json()["category"] == default

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { usePolling } from "../usePolling.js";
+import Modal from "./Modal.jsx";
 import ReminderSelect from "./ReminderSelect.jsx";
 import { addDays, toIso } from "../calendarDates.js";
 
@@ -120,17 +121,107 @@ function ChoreEditor({ chore, people, intervalOptions, onSave, onCancel }) {
   );
 }
 
+/** Okno dodawania nowej czynności. */
+function NewChoreDialog({ people, intervalOptions, onClose, onAdded }) {
+  const [name, setName] = useState("");
+  // Bez wartości domyślnej — interwał trzeba świadomie wybrać.
+  const [interval, setIntervalKey] = useState("");
+  const [due, setDue] = useState("");
+  const [person, setPerson] = useState(null);
+  const [inCalendar, setInCalendar] = useState(false);
+  const [reminder, setReminder] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function save(e) {
+    e.preventDefault();
+    if (!name.trim() || !interval) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.post("/chores", {
+        name: name.trim(),
+        interval,
+        due_date: due || null,
+        person,
+        in_calendar: inCalendar,
+        reminder_days: reminder,
+      });
+      onAdded();
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Nowa czynność" onClose={onClose} onSubmit={save}>
+      <label className="field">
+        <span>Nazwa</span>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoFocus />
+      </label>
+      <label className="field">
+        <span>Interwał</span>
+        <select
+          className={`select ${interval ? "" : "unset"}`}
+          value={interval}
+          onChange={(e) => setIntervalKey(e.target.value)}
+          required
+        >
+          <option value="" disabled>
+            — wybierz interwał —
+          </option>
+          {intervalOptions}
+        </select>
+      </label>
+      <label className="field">
+        <span>Konkretny termin (opcjonalnie)</span>
+        <input type="date" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
+      </label>
+      <div className="field-row">
+        <label className="field">
+          <span>Kategoria (opcjonalnie)</span>
+          <PersonSelect people={people} value={person} onChange={setPerson} />
+        </label>
+        <label className="field">
+          <span>Przypomnienie</span>
+          <ReminderSelect value={reminder} onChange={setReminder} />
+        </label>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={inCalendar} onChange={(e) => setInCalendar(e.target.checked)} />
+        Pokaż w kalendarzu
+      </label>
+      {error && <div className="error">{error}</div>}
+      <div className="modal-actions">
+        <span className="spacer" />
+        <button type="button" className="btn" onClick={onClose}>
+          Anuluj
+        </button>
+        <button className="btn primary" disabled={saving || !name.trim() || !interval}>
+          Dodaj
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// Jednorazowa po wykonaniu znika z listy — pytamy, żeby nie skasować jej przypadkiem.
+function confirmOnce(chore) {
+  return chore.interval !== ONCE || window.confirm(`Wykonano „${chore.name}”? Czynność zniknie z listy.`);
+}
+
 export default function Chores({ version, onChange }) {
   const { data: intervals } = usePolling("/intervals");
   const { data: people } = usePolling("/calendar/people");
   const { data: chores, error, reload } = usePolling("/chores", version);
-  const [name, setName] = useState("");
-  // Bez wartości domyślnej — interwał trzeba świadomie wybrać.
-  const [newInterval, setNewInterval] = useState("");
-  const [newDue, setNewDue] = useState("");
-  const [newPerson, setNewPerson] = useState(null);
-  const [newInCalendar, setNewInCalendar] = useState(false);
-  const [newReminder, setNewReminder] = useState(null);
+  const [adding, setAdding] = useState(false);
   // Czynność z rozwiniętymi ustawieniami (termin, kategoria, kalendarz).
   const [expanded, setExpanded] = useState(null);
   const [filter, setFilter] = useState("upcoming");
@@ -142,35 +233,17 @@ export default function Chores({ version, onChange }) {
     onChange();
   }
 
-  async function add(e) {
-    e.preventDefault();
-    if (!name.trim() || !newInterval) return;
-    await api.post("/chores", {
-      name: name.trim(),
-      interval: newInterval,
-      due_date: newDue || null,
-      person: newPerson,
-      in_calendar: newInCalendar,
-      reminder_days: newReminder,
-    });
-    setName("");
-    setNewInterval("");
-    setNewDue("");
-    setNewPerson(null);
-    setNewInCalendar(false);
-    setNewReminder(null);
-    refresh();
-  }
-
   // „Wykonano” zawsze zapisuje dzisiejszą datę — także gdy czynność jest już zaznaczona
   // (robisz ją częściej niż interwał), bez odznaczania i ponownego zaznaczania.
   async function markDone(chore) {
+    if (!confirmOnce(chore)) return;
     await api.post(`/chores/${chore.id}/done`);
     refresh();
   }
 
   // Checkbox: zaznaczenie = wykonano dziś, odznaczenie = cofnij (np. kliknięte przez pomyłkę).
   async function toggle(chore) {
+    if (!chore.done && !confirmOnce(chore)) return;
     await api.post(`/chores/${chore.id}/${chore.done ? "undo" : "done"}`);
     refresh();
   }
@@ -206,19 +279,25 @@ export default function Chores({ version, onChange }) {
     <section className="chores">
       {error && <div className="error">Brak połączenia z serwerem: {error}</div>}
 
-      <div className="segmented chore-filters" role="tablist">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            role="tab"
-            aria-selected={filter === f.key}
-            className={filter === f.key ? "active" : ""}
-            onClick={() => setFilter(f.key)}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="chore-toolbar">
+        <div className="segmented chore-filters" role="tablist">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.key}
+              className={filter === f.key ? "active" : ""}
+              onClick={() => setFilter(f.key)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <span className="spacer" />
+        <button className="btn primary" onClick={() => setAdding(true)}>
+          + Dodaj
+        </button>
       </div>
 
       <div className="card">
@@ -229,18 +308,21 @@ export default function Chores({ version, onChange }) {
             const open = expanded === c.id;
             return (
               <li key={c.id} className={`chore ${c.overdue ? "overdue" : ""} ${c.done ? "done" : ""}`}>
-                <button
-                  className="item-main"
-                  onClick={() => toggle(c)}
-                  title={
-                    c.interval === ONCE
-                      ? "Oznacz jako wykonane (czynność zniknie)"
-                      : c.done
-                        ? "Cofnij odznaczenie"
-                        : "Oznacz jako wykonane"
-                  }
-                >
-                  <span className={`checkbox ${c.done ? "checked" : ""}`}>{c.done ? "✓" : ""}</span>
+                <div className="item-main chore-main">
+                  <button
+                    className={`checkbox ${c.done ? "checked" : ""}`}
+                    onClick={() => toggle(c)}
+                    aria-label={c.done ? "Cofnij odznaczenie" : "Oznacz jako wykonane"}
+                    title={
+                      c.interval === ONCE
+                        ? "Oznacz jako wykonane (czynność zniknie)"
+                        : c.done
+                          ? "Cofnij odznaczenie"
+                          : "Oznacz jako wykonane"
+                    }
+                  >
+                    {c.done ? "✓" : ""}
+                  </button>
                   <span className="chore-text">
                     <span className="item-name">
                       {c.name}
@@ -275,7 +357,7 @@ export default function Chores({ version, onChange }) {
                       </span>
                     )}
                   </span>
-                </button>
+                </div>
                 <button
                   className={`btn small chore-done-btn ${c.overdue ? "primary" : ""}`}
                   onClick={() => markDone(c)}
@@ -312,55 +394,17 @@ export default function Chores({ version, onChange }) {
         </ul>
       </div>
 
-      <form className="card add-form" onSubmit={add}>
-        <h3>Nowa czynność</h3>
-        <div className="add-row">
-          <input
-            className="input"
-            placeholder="Nazwa czynności"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={200}
-          />
-          <select
-            className={`select ${newInterval ? "" : "unset"}`}
-            value={newInterval}
-            onChange={(e) => setNewInterval(e.target.value)}
-            required
-            aria-label="Interwał"
-          >
-            <option value="" disabled>
-              — wybierz interwał —
-            </option>
-            {intervalOptions}
-          </select>
-          <button className="btn primary" disabled={!name.trim() || !newInterval}>
-            Dodaj
-          </button>
-        </div>
-        <div className="add-row chore-extra">
-          <label className="field">
-            <span>Konkretny termin (opcjonalnie)</span>
-            <input type="date" className="input" value={newDue} onChange={(e) => setNewDue(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Kategoria (opcjonalnie)</span>
-            <PersonSelect people={people ?? []} value={newPerson} onChange={setNewPerson} />
-          </label>
-          <label className="field">
-            <span>Przypomnienie</span>
-            <ReminderSelect value={newReminder} onChange={setNewReminder} />
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={newInCalendar}
-              onChange={(e) => setNewInCalendar(e.target.checked)}
-            />
-            Dodaj do kalendarza
-          </label>
-        </div>
-      </form>
+      {adding && (
+        <NewChoreDialog
+          people={people ?? []}
+          intervalOptions={intervalOptions}
+          onClose={() => setAdding(false)}
+          onAdded={() => {
+            setAdding(false);
+            refresh();
+          }}
+        />
+      )}
     </section>
   );
 }

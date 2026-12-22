@@ -4,7 +4,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .constants import CATEGORY_KEYS, INTERVAL_KEYS, PERSON_KEYS, REMINDER_DAYS
+from .constants import CATEGORY_KEYS, DEFAULT_CATEGORY, INTERVAL_KEYS, PERSON_KEYS, REMINDER_DAYS
 
 
 def _check_category(v: str | None) -> str | None:
@@ -27,7 +27,7 @@ def _check_interval(v: str | None) -> str | None:
 
 class ShoppingItemCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    category: str = "inne"
+    category: str = DEFAULT_CATEGORY
 
     _cat = field_validator("category")(_check_category)
 
@@ -63,7 +63,7 @@ class AdminProductOut(KnownProductOut):
 
 class AdminProductCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    category: str = "inne"
+    category: str = DEFAULT_CATEGORY
 
     _cat = field_validator("category")(_check_category)
 

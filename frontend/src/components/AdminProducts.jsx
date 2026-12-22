@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-import CategoryIcon from "../icons/CategoryIcon.jsx";
+import CategoryIcon from "./CategoryIcon.jsx";
+import { defaultKey } from "../defaults.js";
 
 const byName = (a, b) => a.name.localeCompare(b.name, "pl", { sensitivity: "base" });
 
@@ -53,7 +54,8 @@ export default function AdminProducts() {
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState(null);
   const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("inne");
+  // null = domyślna kategoria (z JSON).
+  const [pickedNewCategory, setNewCategory] = useState(null);
 
   async function load() {
     try {
@@ -101,6 +103,7 @@ export default function AdminProducts() {
   }
 
   const labels = Object.fromEntries(categories.map((c) => [c.key, c.label]));
+  const newCategory = pickedNewCategory ?? defaultKey(categories);
   const q = query.trim().toLocaleLowerCase("pl");
   const visible = (products ?? [])
     .filter((p) => (!filter || p.category === filter) && (!q || p.name.toLocaleLowerCase("pl").includes(q)))
@@ -158,7 +161,7 @@ export default function AdminProducts() {
               />
             ) : (
               <>
-                <CategoryIcon category={p.category} size={28} />
+                <CategoryIcon category={p.category} categories={categories} size={28} />
                 <span className="product-name">
                   {p.name}
                   <span className="muted">

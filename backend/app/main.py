@@ -4,18 +4,21 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import models, schemas
-from .auth import admin_router, current_user, ensure_admin, require_admin, require_login, seed_users
+from .auth import admin_router, current_user, require_admin, require_login
 from .auth import router as auth_router
 from .weather import router as weather_router
-from .recipes import router as recipes_router, seed_recipes
+from .recipes import router as recipes_router
 from .live import broadcaster, publish_changes
 from .live import router as live_router
 from .constants import (
     CALENDAR_PEOPLE,
+    ICONS_DIR,
+    REMINDER_OPTIONS,
     NO_PERSON_COLOR,
     DEADLINE_INTERVALS,
     PERIODIC_INTERVALS,
@@ -24,9 +27,9 @@ from .constants import (
     ONCE_INTERVAL,
     ONCE_LABEL,
 )
-from .database import Base, SessionLocal, add_missing_columns, engine, get_db
+from .database import Base, SessionLocal, engine, get_db
 from .schedule import chore_status
-from .seed import migrate_categories_v2, migrate_categories_v3, migrate_products_v4, seed, seed_products
+from .seed import seed
 
 TIMEZONE = ZoneInfo(os.getenv("APP_TIMEZONE", "Europe/Warsaw"))
 
@@ -42,17 +45,8 @@ def get_now() -> datetime:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
-    add_missing_columns(engine)
     with SessionLocal() as db:
-        seed(db, get_today())
-        seed_users(db)
-        ensure_admin(db)
-        seed_products(db)
-        _backfill_known_products(db)
-        migrate_categories_v2(db)
-        migrate_categories_v3(db)
-        migrate_products_v4(db)
-        seed_recipes(db)
+        seed(db)
     yield
     broadcaster.close_all()
 
@@ -64,6 +58,8 @@ app.include_router(admin_router)
 app.include_router(weather_router)
 app.include_router(recipes_router)
 app.include_router(live_router)
+# Ikony kategorii zakupów (pliki z app/data/icons).
+app.mount("/api/icons", StaticFiles(directory=ICONS_DIR), name="icons")
 # Po każdej udanej zmianie danych powiadamiamy otwarte karty (SSE).
 app.middleware("http")(publish_changes)
 
@@ -111,17 +107,6 @@ def _remember(db: Session, name: str, category: str, *, used: bool = True) -> No
     if used:
         product.uses += 1
         product.last_used = func.now()
-
-
-def _backfill_known_products(db: Session) -> None:
-    """Produkty, które już są na liście, a nie zostały zapamiętane (np. sprzed tej funkcji)."""
-    known = set(db.scalars(select(models.KnownProduct.name_key)))
-    for item in db.scalars(select(models.ShoppingItem)):
-        key = item.name.strip().lower()
-        if key not in known:
-            known.add(key)
-            _remember(db, item.name, item.category)
-    db.commit()
 
 
 @app.get("/api/products", response_model=list[schemas.KnownProductOut])
@@ -327,6 +312,11 @@ def _get_chore(db: Session, chore_id: int) -> models.Chore:
 @app.get("/api/intervals")
 def intervals():
     return interval_options()
+
+
+@app.get("/api/reminder-options")
+def reminder_options():
+    return REMINDER_OPTIONS
 
 
 @app.get("/api/chores", response_model=list[schemas.ChoreOut])

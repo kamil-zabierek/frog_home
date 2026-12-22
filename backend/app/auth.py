@@ -1,4 +1,4 @@
-"""Logowanie: hasła (PBKDF2), sesje w ciasteczku HttpOnly, zmiana hasła."""
+"""Logowanie: hasła (PBKDF2), sesje w ciasteczku HttpOnly, zmiana nazwy i hasła, zarządzanie użytkownikami."""
 
 import hashlib
 import hmac
@@ -25,10 +25,6 @@ PUBLIC_PATHS = {"/api/health", "/api/auth/login"}
 # sesji bazy przez cały czas trwania połączenia).
 SELF_AUTH_PATHS = {"/api/live"}
 
-DEFAULT_USERS = ["Kamil", "Martyna", "Dom"]
-# Pierwszy administrator (gdy w bazie nie ma żadnego).
-DEFAULT_ADMIN = "Kamil"
-
 router = APIRouter(prefix="/api/auth")
 
 
@@ -48,25 +44,6 @@ def verify_password(password: str, stored: str) -> bool:
     except ValueError:
         return False
     return hmac.compare_digest(candidate.hex(), digest)
-
-
-def seed_users(db: Session) -> None:
-    """Pierwsze uruchomienie: konta z hasłem równym loginowi (do zmiany w aplikacji)."""
-    if db.scalar(select(models.User.id).limit(1)) is not None:
-        return
-    for name in DEFAULT_USERS:
-        db.add(models.User(username=name, password_hash=hash_password(name), is_admin=name == DEFAULT_ADMIN))
-    db.commit()
-
-
-def ensure_admin(db: Session) -> None:
-    """Bez żadnego administratora (np. baza sprzed ról) — nadaje rolę użytkownikowi DEFAULT_ADMIN."""
-    if db.scalar(select(models.User.id).where(models.User.is_admin.is_(True)).limit(1)) is not None:
-        return
-    user = db.scalar(select(models.User).where(func.lower(models.User.username) == DEFAULT_ADMIN.lower()))
-    if user is not None:
-        user.is_admin = True
-        db.commit()
 
 
 # ---------- Sesje ----------
@@ -123,6 +100,10 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class UsernameIn(BaseModel):
+    username: str = Field(min_length=1, max_length=60)
+
+
 class PasswordIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=6, max_length=200)
@@ -158,6 +139,23 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=UserOut)
 def me(user: models.User = Depends(current_user)):
+    return user
+
+
+def _check_username_free(db: Session, username: str, exclude_id: int | None = None) -> None:
+    other = db.scalar(select(models.User).where(func.lower(models.User.username) == username.lower()))
+    if other is not None and other.id != exclude_id:
+        raise HTTPException(409, f"Użytkownik „{username}” już istnieje")
+
+
+@router.patch("/me", response_model=UserOut)
+def rename(payload: UsernameIn, user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    username = payload.username.strip()
+    if not username:
+        raise HTTPException(422, "Podaj nazwę")
+    _check_username_free(db, username, exclude_id=user.id)
+    user.username = username
+    db.commit()
     return user
 
 
@@ -228,9 +226,7 @@ def create_user(payload: UserCreateIn, db: Session = Depends(get_db)):
     username = payload.username.strip()
     if not username:
         raise HTTPException(422, "Podaj login")
-    taken = db.scalar(select(models.User.id).where(func.lower(models.User.username) == username.lower()))
-    if taken is not None:
-        raise HTTPException(409, f"Użytkownik „{username}” już istnieje")
+    _check_username_free(db, username)
     user = models.User(
         username=username, password_hash=hash_password(payload.password), is_admin=payload.is_admin
     )

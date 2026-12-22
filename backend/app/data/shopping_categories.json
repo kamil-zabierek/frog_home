@@ -1,0 +1,88 @@
+[
+  {
+    "key": "owoce",
+    "label": "Owoce",
+    "icon": "owoce.svg"
+  },
+  {
+    "key": "warzywa",
+    "label": "Warzywa",
+    "icon": "warzywa.svg"
+  },
+  {
+    "key": "pieczywo",
+    "label": "Pieczywo",
+    "icon": "pieczywo.svg"
+  },
+  {
+    "key": "konserwy",
+    "label": "Konserwy i słoiki",
+    "icon": "konserwy.svg"
+  },
+  {
+    "key": "przyprawy",
+    "label": "Przyprawy",
+    "icon": "przyprawy.svg"
+  },
+  {
+    "key": "oleje",
+    "label": "Oleje i sosy",
+    "icon": "oleje.svg"
+  },
+  {
+    "key": "napoje",
+    "label": "Napoje",
+    "icon": "napoje.svg"
+  },
+  {
+    "key": "makarony",
+    "label": "Makarony",
+    "icon": "makarony.svg"
+  },
+  {
+    "key": "maki",
+    "label": "Mąki",
+    "icon": "maki.svg"
+  },
+  {
+    "key": "kawa_herbata",
+    "label": "Kawa / herbata",
+    "icon": "kawa_herbata.svg"
+  },
+  {
+    "key": "nabial",
+    "label": "Nabiał",
+    "icon": "nabial.svg"
+  },
+  {
+    "key": "mieso",
+    "label": "Mięso",
+    "icon": "mieso.svg"
+  },
+  {
+    "key": "mrozonki",
+    "label": "Mrożonki",
+    "icon": "mrozonki.svg"
+  },
+  {
+    "key": "ryby",
+    "label": "Ryby",
+    "icon": "ryby.svg"
+  },
+  {
+    "key": "cukierki",
+    "label": "Cukierki",
+    "icon": "cukierki.svg"
+  },
+  {
+    "key": "chemia",
+    "label": "Chemia domowa",
+    "icon": "chemia.svg"
+  },
+  {
+    "key": "inne",
+    "label": "Inne",
+    "icon": "inne.svg",
+    "default": true
+  }
+]

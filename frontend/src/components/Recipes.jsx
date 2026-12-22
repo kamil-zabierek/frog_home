@@ -2,23 +2,23 @@ import { useState } from "react";
 import { api } from "../api.js";
 import { usePolling } from "../usePolling.js";
 import RecipeForm from "./RecipeForm.jsx";
-
-const CATEGORY_EMOJI = { zupy: "🍲", ciasta: "🥞", zapiekanki: "🍕" };
+import RecipeCategories from "./RecipeCategories.jsx";
 
 const imageUrl = (r) => `/api/recipes/${r.id}/image?v=${r.image_version}`;
 
-function RecipeImage({ recipe, className }) {
+/** Zdjęcie przepisu, a bez zdjęcia — emoji jego kategorii. */
+function RecipeImage({ recipe, category, className }) {
   return recipe.has_image ? (
     <img src={imageUrl(recipe)} alt="" className={className} loading="lazy" />
   ) : (
     <div className={`${className} recipe-placeholder`} aria-hidden="true">
-      {CATEGORY_EMOJI[recipe.category] ?? "🍽️"}
+      {category?.emoji}
     </div>
   );
 }
 
 /** Jeden przepis: zdjęcie, składniki (do odhaczania w trakcie gotowania) i kroki. */
-function RecipeDetail({ recipe, label, onBack, onEdit, onDelete }) {
+function RecipeDetail({ recipe, category, onBack, onEdit, onDelete }) {
   const [done, setDone] = useState([]);
   const toggle = (i) => setDone((d) => (d.includes(i) ? d.filter((x) => x !== i) : [...d, i]));
 
@@ -38,10 +38,10 @@ function RecipeDetail({ recipe, label, onBack, onEdit, onDelete }) {
       </div>
 
       <div className="card recipe-detail-card">
-        <RecipeImage recipe={recipe} className="recipe-detail-image" />
+        <RecipeImage recipe={recipe} category={category} className="recipe-detail-image" />
         <h2 className="recipe-detail-title">{recipe.title}</h2>
         <div className="muted">
-          {label}
+          {category?.label ?? recipe.category}
           {recipe.servings && ` · ${recipe.servings}`}
         </div>
 
@@ -96,14 +96,15 @@ function RecipeDetail({ recipe, label, onBack, onEdit, onDelete }) {
 
 export default function Recipes() {
   const { data: recipes, error, reload } = usePolling("/recipes");
-  const { data: categories } = usePolling("/recipe-categories");
+  const { data: categories, reload: reloadCategories } = usePolling("/recipe-categories");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState(null);
   // null = formularz zamknięty; {} = nowy; przepis = edycja.
   const [editing, setEditing] = useState(null);
+  const [managingCategories, setManagingCategories] = useState(false);
 
-  const labels = Object.fromEntries((categories ?? []).map((c) => [c.key, c.label]));
+  const byKey = Object.fromEntries((categories ?? []).map((c) => [c.key, c]));
   const open = (recipes ?? []).find((r) => r.id === openId);
 
   async function remove(recipe) {
@@ -131,7 +132,7 @@ export default function Recipes() {
       <section className="recipes">
         <RecipeDetail
           recipe={open}
-          label={labels[open.category] ?? open.category}
+          category={byKey[open.category]}
           onBack={() => setOpenId(null)}
           onEdit={() => setEditing(open)}
           onDelete={() => remove(open)}
@@ -174,6 +175,9 @@ export default function Recipes() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <button className="btn" onClick={() => setManagingCategories(true)}>
+          Kategorie
+        </button>
         <button className="btn primary" onClick={() => setEditing({ category: filter || undefined })}>
           + Dodaj przepis
         </button>
@@ -187,16 +191,23 @@ export default function Recipes() {
       <div className="recipe-grid">
         {visible.map((r) => (
           <button key={r.id} className="recipe-card card" onClick={() => setOpenId(r.id)}>
-            <RecipeImage recipe={r} className="recipe-card-image" />
+            <RecipeImage recipe={r} category={byKey[r.category]} className="recipe-card-image" />
             <span className="recipe-card-title">{r.title}</span>
             <span className="muted">
-              {labels[r.category] ?? r.category}
+              {byKey[r.category]?.label ?? r.category}
               {r.servings && ` · ${r.servings}`}
             </span>
           </button>
         ))}
       </div>
       {form}
+      {managingCategories && (
+        <RecipeCategories
+          categories={categories ?? []}
+          onChanged={reloadCategories}
+          onClose={() => setManagingCategories(false)}
+        />
+      )}
     </section>
   );
 }

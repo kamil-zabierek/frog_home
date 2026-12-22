@@ -1,16 +1,16 @@
-"""Przepisy: kategorie, lista, dodawanie/edycja (z obrazem) i jednorazowe wgranie przykładowych."""
+"""Przepisy i ich kategorie: lista, dodawanie, edycja (przepis także ze zdjęciem), usuwanie."""
 
 import base64
 import binascii
 import re
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import models
-from .constants import RECIPE_CATEGORIES, RECIPE_CATEGORY_KEYS
 from .database import get_db
 
 router = APIRouter(prefix="/api")
@@ -33,13 +33,6 @@ class RecipeIn(BaseModel):
     steps: list[str] = []
     # None = bez zmian, "" = usuń zdjęcie, "data:image/…;base64,…" = nowe zdjęcie.
     image: str | None = None
-
-    @field_validator("category")
-    @classmethod
-    def _category(cls, v: str) -> str:
-        if v not in RECIPE_CATEGORY_KEYS:
-            raise ValueError(f"Nieznana kategoria: {v}")
-        return v
 
     @field_validator("title")
     @classmethod
@@ -111,9 +104,116 @@ def _get(db: Session, recipe_id: int) -> models.Recipe:
     return recipe
 
 
-@router.get("/recipe-categories")
-def recipe_categories():
-    return RECIPE_CATEGORIES
+# ---------- Kategorie ----------
+
+
+def _strip_required(v: str | None) -> str | None:
+    if v is not None and not v.strip():
+        raise ValueError("Pole nie może być puste")
+    return v.strip() if v is not None else None
+
+
+class RecipeCategoryIn(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    emoji: str = Field(min_length=1, max_length=16)
+
+    _strip = field_validator("label", "emoji")(_strip_required)
+
+
+class RecipeCategoryUpdate(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=80)
+    emoji: str | None = Field(default=None, min_length=1, max_length=16)
+
+    _strip = field_validator("label", "emoji")(_strip_required)
+
+
+class RecipeCategoryOut(BaseModel):
+    key: str
+    label: str
+    emoji: str
+    recipes: int  # ile przepisów jest w kategorii (kategorię z przepisami trudno usunąć)
+
+
+# Polskie litery, których NFKD nie rozkłada na literę + znak diakrytyczny.
+_PL = str.maketrans({"ł": "l", "Ł": "L"})
+
+
+def _slug(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", text.translate(_PL)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", plain.lower()).strip("_")[:30] or "kategoria"
+
+
+def _categories(db: Session) -> list[models.RecipeCategory]:
+    return list(db.scalars(select(models.RecipeCategory).order_by(models.RecipeCategory.position, models.RecipeCategory.id)))
+
+
+def _category_out(db: Session, category: models.RecipeCategory) -> RecipeCategoryOut:
+    count = db.scalar(select(func.count()).select_from(models.Recipe).where(models.Recipe.category == category.key))
+    return RecipeCategoryOut(key=category.key, label=category.label, emoji=category.emoji, recipes=count)
+
+
+def _get_category(db: Session, key: str) -> models.RecipeCategory:
+    category = db.scalar(select(models.RecipeCategory).where(models.RecipeCategory.key == key))
+    if category is None:
+        raise HTTPException(404, "Nie znaleziono kategorii")
+    return category
+
+
+def _check_label_free(db: Session, label: str, exclude_id: int | None = None) -> None:
+    # Porównanie w Pythonie: lower() w SQLite nie obsługuje polskich znaków.
+    for other in _categories(db):
+        if other.id != exclude_id and other.label.lower() == label.lower():
+            raise HTTPException(409, f"Kategoria „{other.label}” już istnieje")
+
+
+def _check_category(db: Session, key: str) -> None:
+    if db.scalar(select(models.RecipeCategory.id).where(models.RecipeCategory.key == key)) is None:
+        raise HTTPException(422, f"Nieznana kategoria: {key}")
+
+
+@router.get("/recipe-categories", response_model=list[RecipeCategoryOut])
+def recipe_categories(db: Session = Depends(get_db)):
+    return [_category_out(db, c) for c in _categories(db)]
+
+
+@router.post("/recipe-categories", response_model=RecipeCategoryOut, status_code=201)
+def add_recipe_category(payload: RecipeCategoryIn, db: Session = Depends(get_db)):
+    _check_label_free(db, payload.label)
+    existing = _categories(db)
+    keys = {c.key for c in existing}
+    key = base = _slug(payload.label)
+    n = 2
+    while key in keys:
+        key, n = f"{base}_{n}", n + 1
+    position = max((c.position for c in existing), default=-1) + 1
+    category = models.RecipeCategory(key=key, label=payload.label, emoji=payload.emoji, position=position)
+    db.add(category)
+    db.commit()
+    return _category_out(db, category)
+
+
+@router.patch("/recipe-categories/{key}", response_model=RecipeCategoryOut)
+def update_recipe_category(key: str, payload: RecipeCategoryUpdate, db: Session = Depends(get_db)):
+    category = _get_category(db, key)
+    if payload.label is not None:
+        _check_label_free(db, payload.label, exclude_id=category.id)
+        category.label = payload.label
+    if payload.emoji is not None:
+        category.emoji = payload.emoji
+    db.commit()
+    return _category_out(db, category)
+
+
+@router.delete("/recipe-categories/{key}", status_code=204)
+def delete_recipe_category(key: str, db: Session = Depends(get_db)):
+    category = _get_category(db, key)
+    if _category_out(db, category).recipes:
+        raise HTTPException(409, "W tej kategorii są przepisy — przenieś je najpierw do innej kategorii")
+    db.delete(category)
+    db.commit()
+
+
+# ---------- Przepisy ----------
 
 
 @router.get("/recipes", response_model=list[RecipeOut])
@@ -124,6 +224,7 @@ def list_recipes(db: Session = Depends(get_db)):
 
 @router.post("/recipes", response_model=RecipeOut, status_code=201)
 def add_recipe(payload: RecipeIn, db: Session = Depends(get_db)):
+    _check_category(db, payload.category)
     recipe = models.Recipe(image_version=0)
     _apply(recipe, payload)
     db.add(recipe)
@@ -134,6 +235,7 @@ def add_recipe(payload: RecipeIn, db: Session = Depends(get_db)):
 @router.put("/recipes/{recipe_id}", response_model=RecipeOut)
 def update_recipe(recipe_id: int, payload: RecipeIn, db: Session = Depends(get_db)):
     recipe = _get(db, recipe_id)
+    _check_category(db, payload.category)
     _apply(recipe, payload)
     db.commit()
     return _out(recipe)
@@ -153,78 +255,3 @@ def recipe_image(recipe_id: int, db: Session = Depends(get_db)):
     # Adres zawiera ?v=<image_version>, więc obrazek można długo trzymać w pamięci podręcznej.
     return Response(recipe.image, media_type=recipe.image_type,
                     headers={"Cache-Control": "private, max-age=31536000, immutable"})
-
-
-# ---------- Przykładowe przepisy (wgrywane raz na bazę) ----------
-RECIPES_FLAG = "recipes_v1"
-
-DEFAULT_RECIPES = [
-    {
-        "title": "Ciasto na pizzę (cienkie)",
-        "category": "ciasta",
-        "servings": "3 cienkie pizze",
-        "source": "https://www.kwestiasmaku.com/kuchnia_wloska/pizza/pizza/przepisy.html",
-        "ingredients": [
-            "250 g mąki pszennej",
-            "150 ml ciepłej wody",
-            "25 g świeżych drożdży (albo 7 g drożdży instant)",
-            "1 łyżeczka soli",
-            "½ łyżeczki cukru",
-            "1 łyżka oliwy z oliwek",
-        ],
-        "steps": [
-            "Zaczyn: drożdże (w temperaturze pokojowej) rozpuść w 60 ml ciepłej wody, dodaj cukier "
-            "i 3 łyżki mąki. Odstaw na 15 minut w ciepłe miejsce, aż urośnie.",
-            "Resztę mąki przesiej do miski i wymieszaj z solą. Zrób dołek, wlewaj stopniowo zaczyn "
-            "i pozostałą wodę, mieszając i zgarniając mąkę do środka. Na koniec dodaj oliwę.",
-            "Wyrabiaj 10–15 minut (ręcznie albo mikserem z hakiem). Przykryj ściereczką "
-            "i zostaw na ok. 1,5 godziny do wyrośnięcia.",
-            "Krótko (1–2 minuty) przegnieć ciasto, podziel na 3 części i każdą rozwałkuj cienko, "
-            "podsypując mąką. Przełóż na blachy posmarowane oliwą.",
-            "Nagrzej piekarnik do maksimum (co najmniej 250 °C). Nałóż sos i dodatki.",
-            "Piecz ok. 10–12 minut.",
-        ],
-    },
-    {
-        "title": "Naleśniki",
-        "category": "ciasta",
-        "servings": "8 sztuk",
-        "source": "https://www.kwestiasmaku.com/kuchnia_polska/nalesniki/nalesniki.html",
-        "ingredients": [
-            "1 szklanka mąki pszennej",
-            "1 szklanka mleka",
-            "¾ szklanki wody (może być gazowana) albo mleka",
-            "2 duże jajka (albo 3 mniejsze)",
-            "szczypta soli",
-            "3 łyżki oleju lub roztopionego masła",
-            "na słodko: 1 łyżka cukru lub cukru wanilinowego",
-        ],
-        "steps": [
-            "Do miski wsyp mąkę, wlej mleko i wodę. Wymieszaj trzepaczką lub krótko zmiksuj "
-            "na gładkie ciasto bez grudek.",
-            "Dodaj jajka, sól i olej (albo roztopione masło) i znów krótko wymieszaj.",
-            "Rozgrzej patelnię. Wlej łyżką wazową niewielką porcję ciasta i obracając patelnią, "
-            "rozprowadź je cienko po całym dnie.",
-            "Smaż, aż spód się zrumieni i ciasto zetnie, potem przewróć łopatką i usmaż drugą stronę.",
-            "Powtarzaj, aż skończy się ciasto.",
-        ],
-    },
-]
-
-
-PIZZA_FIX_FLAG = "recipes_pizza_dough_v2"
-
-
-def seed_recipes(db: Session) -> None:
-    if db.get(models.AppFlag, RECIPES_FLAG) is None:
-        for data in DEFAULT_RECIPES:
-            db.add(models.Recipe(image_version=0, **data))
-        db.add(models.AppFlag(key=RECIPES_FLAG))
-    # Wgrane wcześniej ciasto na pizzę trafiło do „Zapiekanek” — to ciasto, więc do „Ciast”.
-    if db.get(models.AppFlag, PIZZA_FIX_FLAG) is None:
-        for recipe in db.scalars(select(models.Recipe).where(
-            models.Recipe.title == "Ciasto na pizzę (cienkie)", models.Recipe.category == "zapiekanki"
-        )):
-            recipe.category = "ciasta"
-        db.add(models.AppFlag(key=PIZZA_FIX_FLAG))
-    db.commit()
