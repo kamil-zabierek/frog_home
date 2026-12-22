@@ -1,18 +1,15 @@
 package pl.froghome.app;
 
-import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import androidx.activity.EdgeToEdge;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-
-    // --green-dark z frontend/src/styles.css: kolor pasów pod paskiem statusu i nawigacji.
-    private static final int BARS_COLOR = Color.parseColor("#1f6b38");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -25,7 +22,7 @@ public class MainActivity extends BridgeActivity {
         // Wbudowane SystemBars Capacitora: insetsHandling = "disable" (bez drugiego odstępu),
         // style = "DARK" (jasne ikony na zielonym) — patrz capacitor.config.json.
         View content = findViewById(android.R.id.content);
-        content.setBackgroundColor(BARS_COLOR);
+        content.setBackgroundColor(ContextCompat.getColor(this, R.color.system_bars));
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());

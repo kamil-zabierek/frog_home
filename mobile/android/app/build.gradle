@@ -1,11 +1,18 @@
 apply plugin: 'com.android.application'
 
-def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
-def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
-def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
-def junitVersion = rootProject.ext.junitVersion
-def androidxJunitVersion = rootProject.ext.androidxJunitVersion
-def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+import groovy.json.JsonSlurper
+
+// Wersja z mobile/package.json; versionCode rośnie z każdym buildem (minuty od 2026-01-01),
+// więc Android traktuje nowe APK jako aktualizację.
+def appVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
+def buildNumber = (int) java.time.Duration.between(java.time.Instant.parse('2026-01-01T00:00:00Z'), java.time.Instant.now()).toMinutes()
+
+// Klucz podpisu tworzy build-apk.sh w mobile/signing/ (poza repozytorium).
+def signingProps = new Properties()
+def signingFile = rootProject.file('../signing/keystore.properties')
+if (signingFile.exists()) {
+    signingFile.withInputStream { signingProps.load(it) }
+}
 
 android {
     namespace = "pl.froghome.app"
@@ -13,41 +20,41 @@ android {
     defaultConfig {
         applicationId "pl.froghome.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode buildNumber
+        versionName appVersion
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (signingFile.exists()) {
+                storeFile rootProject.file("../signing/${signingProps.storeFile}")
+                storePassword signingProps.storePassword
+                keyAlias signingProps.keyAlias
+                keyPassword signingProps.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+            // Aplikacja to cienka powłoka na WebView: zmniejszanie kodu niewiele daje,
+            // a wtyczki Capacitora są wołane przez refleksję.
+            minifyEnabled false
         }
     }
 }
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
-    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    testImplementation "junit:junit:$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
 
 apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}

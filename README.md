@@ -52,6 +52,17 @@ Przy starcie każda **pusta** tabela (konto, produkty, kategorie przepisów, prz
 - **Przepisy** – zdjęcie (bez zdjęcia: emoji kategorii), składniki i kroki; kategorie dodaje się i edytuje przyciskiem *Kategorie*.
 - **Czynności** – interwały okresowe, „do N. dnia miesiąca” i jednorazowe; osoba, przypomnienie, termin ręczny, cofanie wykonania.
 - **Alerty i przypomnienia** – czerwona belka dla zaległych czynności, kolorowe paski przed terminem.
-- **Aplikacja na Androida** (`make apk`) – powiadomienia systemowe o terminach.
+- **Aplikacja na Androida** (`make apk`, patrz niżej) – powiadomienia systemowe o terminach.
 
 Zmiany pojawiają się od razu na wszystkich otwartych urządzeniach. Strefa czasowa: `Europe/Warsaw`.
+
+## Aplikacja na Androida
+
+Aplikacja (Capacitor) to okno na serwer Frog Home plus powiadomienia systemowe o terminach. Budowana w Dockerze — lokalnie nic nie trzeba instalować:
+
+1. `cp mobile/.env.example mobile/.env` i wpisz adres serwera (`FROG_SERVER_URL`).
+2. `make apk` → `mobile/dist/frog-home.apk`.
+
+Przy pierwszym buildzie powstaje klucz podpisu w `mobile/signing/` (poza repozytorium). **Zrób jego kopię** — tylko APK podpisane tym samym kluczem instalują się jako aktualizacja. Gdy serwer jest nieosiągalny, aplikacja pokazuje ekran offline i sama ponawia połączenie.
+
+Wersje wtyczek `@capacitor/*` w `frontend/package.json` i `mobile/package.json` muszą być identyczne (część JS jest ładowana z serwera, natywna siedzi w APK) — `make apk` to sprawdza.

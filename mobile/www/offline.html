@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- Pokazywana przez Capacitora (server.errorPath), gdy serwer Frog Home jest nieosiągalny.
+     Sama sprawdza co kilka sekund, czy serwer wrócił, i wtedy przechodzi do aplikacji. -->
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Frog Home</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: system-ui, sans-serif;
+        background: #e3f4e8;
+        color: #1d2b22;
+        text-align: center;
+      }
+      main { padding: 24px; max-width: 320px; }
+      .frog { font-size: 64px; }
+      h1 { font-size: 20px; margin: 12px 0 8px; }
+      p { margin: 0 0 20px; color: #4a5d50; }
+      button {
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 24px;
+        font-size: 16px;
+        background: #2f8f4e;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="frog">🐸</div>
+      <h1>Brak połączenia z serwerem</h1>
+      <p id="status">Sprawdź internet. Ponawiam automatycznie…</p>
+      <button id="retry" type="button">Spróbuj teraz</button>
+    </main>
+    <script src="server.js"></script>
+    <script>
+      const url = window.FROG_SERVER_URL;
+      const status = document.getElementById("status");
+      let checking = false;
+
+      async function retry() {
+        if (checking || !url) return;
+        checking = true;
+        status.textContent = "Łączenie…";
+        try {
+          // no-cors: wystarczy, że serwer odpowiada; treść odpowiedzi nie jest potrzebna.
+          await fetch(`${url}/api/health`, { mode: "no-cors", cache: "no-store" });
+          window.location.replace(url);
+        } catch {
+          status.textContent = "Sprawdź internet. Ponawiam automatycznie…";
+        } finally {
+          checking = false;
+        }
+      }
+
+      document.getElementById("retry").addEventListener("click", retry);
+      setInterval(retry, 5000);
+    </script>
+  </body>
+</html>
