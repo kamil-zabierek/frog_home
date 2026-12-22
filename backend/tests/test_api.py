@@ -508,8 +508,10 @@ def test_live_publishes_only_successful_changes(client):
     assert broadcaster.version == start  # odczyt nie powiadamia
 
     chore = client.get("/api/chores").json()[0]
-    assert client.post(f"/api/chores/{chore['id']}/done").status_code == 200
+    r = client.post(f"/api/chores/{chore['id']}/done")
+    assert r.status_code == 200
     assert broadcaster.version == start + 1
+    assert r.headers["X-Live-Version"] == str(start + 1)  # karta rozpozna własną zmianę
 
     assert client.post("/api/chores/99999/done").status_code == 404
     assert broadcaster.version == start + 1  # nieudana zmiana nie powiadamia

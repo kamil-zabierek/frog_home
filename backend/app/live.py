@@ -17,6 +17,8 @@ HEARTBEAT_SECONDS = 25
 # Zmiany, które nie dotyczą danych widzianych przez innych.
 SILENT_PATHS = frozenset({"/api/auth/login", "/api/auth/logout", "/api/auth/password"})
 MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# Numer wersji danych nadany przez tę zmianę — karta, która ją zrobiła, pomija własne zdarzenie SSE.
+VERSION_HEADER = "X-Live-Version"
 
 
 class Broadcaster:
@@ -89,6 +91,7 @@ async def publish_changes(request: Request, call_next):
     response = await call_next(request)
     if should_publish(request.method, request.url.path, response.status_code):
         broadcaster.publish()
+        response.headers[VERSION_HEADER] = str(broadcaster.version)
     return response
 
 

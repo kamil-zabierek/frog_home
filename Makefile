@@ -28,9 +28,15 @@ ps: ## Status kontenerów
 dev: ## Tryb deweloperski z hot reload (frontend :5173, API :8000)
 	$(COMPOSE_DEV) up --build
 
-test: ## Testy backendu w kontenerze
+test: test-backend test-frontend ## Testy i lint całości (w kontenerach)
+
+test-backend: ## Testy i lint backendu
 	$(COMPOSE) build backend
-	$(COMPOSE) run --rm --no-deps backend pytest -q
+	$(COMPOSE) run --rm --no-deps backend sh -c "pytest -q && ruff check . && ruff format --check ."
+
+test-frontend: ## Testy i lint frontendu
+	docker run --rm -u $$(id -u):$$(id -g) -e HOME=/tmp -v $(CURDIR)/frontend:/app -w /app node:24-alpine \
+		sh -c "npm ci --no-audit --no-fund --loglevel=error && npm run -s lint && npm test"
 
 shell: ## Powłoka w kontenerze backendu
 	$(COMPOSE) exec backend sh
@@ -52,4 +58,4 @@ apk: ## Aplikacja na Androida → mobile/dist/frog-home.apk (adres serwera: mobi
 	docker run --rm -u $$(id -u):$$(id -g) -e FROG_SERVER_URL \
 		-v $(CURDIR)/mobile:/work -v $(CURDIR)/frontend/package.json:/frontend/package.json:ro frog-home-apk
 
-.PHONY: help build up down restart logs ps dev test shell backup restore apk
+.PHONY: help build up down restart logs ps dev test test-backend test-frontend shell backup restore apk

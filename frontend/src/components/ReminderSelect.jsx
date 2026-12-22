@@ -1,8 +1,8 @@
-import { usePolling } from "../usePolling.js";
+import { useReminderOptions } from "../api/queries.js";
 
 /** Wybór przypomnienia; `value` = liczba dni albo null (bez przypomnienia). Opcje z reminder_options.json. */
 export default function ReminderSelect({ value, onChange }) {
-  const { data: options } = usePolling("/reminder-options");
+  const { data: options = [] } = useReminderOptions();
   return (
     <select
       className="select"
@@ -10,7 +10,7 @@ export default function ReminderSelect({ value, onChange }) {
       onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
     >
       <option value="">bez przypomnienia</option>
-      {(options ?? []).map((o) => (
+      {options.map((o) => (
         <option key={o.days} value={o.days}>
           {o.label}
         </option>
