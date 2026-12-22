@@ -1,13 +1,12 @@
-# Tryb deweloperski: hot reload backendu i frontendu.
-# Użycie: make dev
+# Tryb deweloperski: hot reload backendu i frontendu. Użycie: make dev
 services:
   backend:
-    # Zapas na wypadek połączeń, które same się nie zamkną (strumienie SSE kończy app/live.py).
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 2
+    build:
+      context: ./backend
+      target: dev
     volumes:
       - ./backend/app:/app/app
       - ./backend/tests:/app/tests
-      - frog_data:/data
     ports:
       - "8000:8000"
 

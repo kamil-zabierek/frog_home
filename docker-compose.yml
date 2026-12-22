@@ -1,29 +1,33 @@
+# Ustawienia: plik .env obok (wzór: .env.example) albo zmienne środowiskowe.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
-      APP_TIMEZONE: Europe/Warsaw
-      TZ: Europe/Warsaw
-      # 1 = ciasteczko logowania tylko przez HTTPS (ustaw na serwerze za HTTPS).
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Warsaw}
+      TZ: ${APP_TIMEZONE:-Europe/Warsaw}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
-      # Hasło administratora tworzonego na pustej bazie (potem zmienia się je w aplikacji).
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-admin}
     volumes:
       - frog_data:/data
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    logging: *logging
 
   frontend:
     build: ./frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "${FROG_PORT:-8080}:80"
+      - "${FROG_PORT:-8090}:80"
+    logging: *logging
 
 volumes:
   frog_data:

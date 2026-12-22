@@ -80,3 +80,17 @@ def test_shopping_names_unique_in_database(client):
         db.add(models.ShoppingItem(name=" żUREK "))
         with pytest.raises(IntegrityError):
             db.commit()
+
+
+def test_backup_is_a_consistent_copy(client, tmp_path):
+    import sqlite3
+
+    from app.backup import backup_bytes
+    from tests.conftest import DB_FILE
+
+    client.post("/api/shopping", json={"name": "Kopia"})
+    copy = tmp_path / "copy.db"
+    copy.write_bytes(backup_bytes(str(DB_FILE)))
+    with sqlite3.connect(copy) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("SELECT name FROM shopping_items").fetchall() == [("Kopia",)]

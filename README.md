@@ -5,22 +5,24 @@ Aplikacja dla domowników: tablet w kuchni + telefony. Backend FastAPI (SQLite),
 ## Start
 
 ```bash
-make up            # http://localhost:8080
-make up PORT=8090  # inny port
+cp .env.example .env   # ustawienia: port, strefa czasowa, HTTPS, hasło startowe admina
+make up                # http://localhost:8090
 ```
 
-Na telefonach i tablecie otwórz `http://<IP-komputera>:8080` (w sieci domowej). Można dodać do ekranu głównego — działa jak aplikacja.
+Na telefonach i tablecie otwórz `http://<IP-komputera>:8090` (w sieci domowej). Można dodać do ekranu głównego — działa jak aplikacja.
+
+Za zewnętrznym proxy z HTTPS ustaw w `.env` `COOKIE_SECURE=1`; nginx przekazuje backendowi schemat z nagłówka `X-Forwarded-Proto`.
 
 ## Komendy
 
 | Komenda | Opis |
 |---|---|
-| `make up` / `make down` | uruchom / zatrzymaj |
+| `make up` / `make down` | uruchom (czeka, aż kontenery będą zdrowe) / zatrzymaj |
 | `make logs` | logi |
 | `make dev` | hot reload: frontend :5173, API :8000 |
-| `make test` | testy backendu |
-| `make backup` | kopia bazy do `./backups` |
-| `make restore FILE=...` | przywrócenie bazy |
+| `make test` | testy i lint backendu i frontendu (`test-backend`, `test-frontend`) |
+| `make backup` | spójna kopia bazy do `./backups` (można w trakcie pracy) |
+| `make restore FILE=...` | przywrócenie bazy (zatrzymuje backend na czas kopiowania) |
 
 ## Logowanie i użytkownicy
 

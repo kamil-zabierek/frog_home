@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Bez katalogu .pytest_cache (w kontenerze /app jest tylko do odczytu dla aplikacji).
+addopts = "-p no:cacheprovider"
 
 [tool.ruff]
 line-length = 120
