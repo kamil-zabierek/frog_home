@@ -45,4 +45,8 @@ restore: ## Przywróć bazę: make restore FILE=backups/xxx.db
 	$(COMPOSE) exec -T backend sh -c 'cat > /data/frog_home.db' < $(FILE)
 	$(COMPOSE) restart backend
 
-.PHONY: help build up down restart logs ps dev test shell backup restore
+apk: ## Aplikacja na Androida → mobile/dist/frog-home.apk (budowana w Dockerze)
+	docker build -t frog-home-apk mobile
+	docker run --rm -u $$(id -u):$$(id -g) -v $(CURDIR)/mobile:/work frog-home-apk
+
+.PHONY: help build up down restart logs ps dev test shell backup restore apk

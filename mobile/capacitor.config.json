@@ -1,0 +1,19 @@
+{
+  "appId": "pl.froghome.app",
+  "appName": "Frog Home",
+  "webDir": "www",
+  "server": {
+    "url": "https://hawelanska15.toadres.pl",
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_frog",
+      "iconColor": "#2f8f4e"
+    }
+  }
+}

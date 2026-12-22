@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 import re
 
@@ -57,6 +57,24 @@ class KnownProductOut(BaseModel):
     category: str
 
 
+class AdminProductOut(KnownProductOut):
+    uses: int
+
+
+class AdminProductCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    category: str = "inne"
+
+    _cat = field_validator("category")(_check_category)
+
+
+class AdminProductUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    category: str | None = None
+
+    _cat = field_validator("category")(_check_category)
+
+
 class CategoryOrderIn(BaseModel):
     keys: list[str]
 
@@ -103,7 +121,7 @@ class ChoreOut(BaseModel):
     interval: str
     interval_label: str
     last_done: date | None
-    due_date: date
+    due_date: date | None  # None = jednorazowa bez terminu
     due_manual: bool  # termin ustawiony ręcznie
     done: bool
     overdue: bool
@@ -181,6 +199,13 @@ class EventOut(BaseModel):
     end_time: str | None
     note: str
     reminder_days: int | None = None
+
+
+class NotificationOut(BaseModel):
+    id: int  # stały identyfikator powiadomienia na telefonie
+    title: str
+    body: str
+    at: datetime  # kiedy pokazać (ze strefą czasową)
 
 
 class ReminderOut(BaseModel):

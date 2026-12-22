@@ -1,16 +1,17 @@
 import os
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import models, schemas
-from .auth import admin_router, current_user, ensure_admin, require_login, seed_users
+from .auth import admin_router, current_user, ensure_admin, require_admin, require_login, seed_users
 from .auth import router as auth_router
 from .weather import router as weather_router
+from .recipes import router as recipes_router, seed_recipes
 from .live import broadcaster, publish_changes
 from .live import router as live_router
 from .constants import (
@@ -20,16 +21,22 @@ from .constants import (
     PERIODIC_INTERVALS,
     SHOPPING_CATEGORIES,
     interval_options,
+    ONCE_INTERVAL,
+    ONCE_LABEL,
 )
 from .database import Base, SessionLocal, add_missing_columns, engine, get_db
 from .schedule import chore_status
-from .seed import seed, seed_products
+from .seed import migrate_categories_v2, migrate_categories_v3, migrate_products_v4, seed, seed_products
 
 TIMEZONE = ZoneInfo(os.getenv("APP_TIMEZONE", "Europe/Warsaw"))
 
 
 def get_today() -> date:
     return datetime.now(TIMEZONE).date()
+
+
+def get_now() -> datetime:
+    return datetime.now(TIMEZONE)
 
 
 @asynccontextmanager
@@ -42,6 +49,10 @@ async def lifespan(_: FastAPI):
         ensure_admin(db)
         seed_products(db)
         _backfill_known_products(db)
+        migrate_categories_v2(db)
+        migrate_categories_v3(db)
+        migrate_products_v4(db)
+        seed_recipes(db)
     yield
     broadcaster.close_all()
 
@@ -51,6 +62,7 @@ app = FastAPI(title="Frog Home", lifespan=lifespan, dependencies=[Depends(requir
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(weather_router)
+app.include_router(recipes_router)
 app.include_router(live_router)
 # Po każdej udanej zmianie danych powiadamiamy otwarte karty (SSE).
 app.middleware("http")(publish_changes)
@@ -131,6 +143,63 @@ def forget_product(product_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
+# ---------- Baza produktów (tylko administrator) ----------
+admin_products = APIRouter(prefix="/api/admin/products", dependencies=[Depends(require_admin)])
+
+
+def _product_or_404(db: Session, product_id: int) -> models.KnownProduct:
+    product = db.get(models.KnownProduct, product_id)
+    if product is None:
+        raise HTTPException(404, "Nie znaleziono produktu")
+    return product
+
+
+def _check_product_name_free(db: Session, name: str, exclude_id: int | None = None) -> str:
+    key = name.strip().lower()
+    if not key:
+        raise HTTPException(422, "Nazwa nie może być pusta")
+    other = db.scalar(select(models.KnownProduct).where(models.KnownProduct.name_key == key))
+    if other is not None and other.id != exclude_id:
+        raise HTTPException(409, f"„{other.name}” już jest w bazie produktów")
+    return key
+
+
+@admin_products.get("", response_model=list[schemas.AdminProductOut])
+def admin_list_products(db: Session = Depends(get_db)):
+    """Cała baza podpowiedzi, alfabetycznie (sortowanie w Pythonie — polskie znaki)."""
+    return sorted(db.scalars(select(models.KnownProduct)), key=lambda p: p.name_key)
+
+
+@admin_products.post("", response_model=schemas.AdminProductOut, status_code=201)
+def admin_add_product(payload: schemas.AdminProductCreate, db: Session = Depends(get_db)):
+    key = _check_product_name_free(db, payload.name)
+    product = models.KnownProduct(name_key=key, name=payload.name.strip(), category=payload.category, uses=0)
+    db.add(product)
+    db.commit()
+    return product
+
+
+@admin_products.patch("/{product_id}", response_model=schemas.AdminProductOut)
+def admin_update_product(product_id: int, payload: schemas.AdminProductUpdate, db: Session = Depends(get_db)):
+    product = _product_or_404(db, product_id)
+    if payload.name is not None:
+        product.name_key = _check_product_name_free(db, payload.name, exclude_id=product.id)
+        product.name = payload.name.strip()
+    if payload.category is not None:
+        product.category = payload.category
+    db.commit()
+    return product
+
+
+@admin_products.delete("/{product_id}", status_code=204)
+def admin_delete_product(product_id: int, db: Session = Depends(get_db)):
+    db.delete(_product_or_404(db, product_id))
+    db.commit()
+
+
+app.include_router(admin_products)
+
+
 @app.get("/api/shopping", response_model=list[schemas.ShoppingItemOut])
 def list_shopping(db: Session = Depends(get_db)):
     return db.scalars(
@@ -209,6 +278,8 @@ def delete_shopping(item_id: int, db: Session = Depends(get_db)):
 
 
 def _interval_label(key: str) -> str:
+    if key == ONCE_INTERVAL:
+        return ONCE_LABEL
     if key in PERIODIC_INTERVALS:
         return PERIODIC_INTERVALS[key][0]
     return DEADLINE_INTERVALS[key][0]
@@ -316,6 +387,13 @@ def delete_chore(chore_id: int, db: Session = Depends(get_db)):
 @app.post("/api/chores/{chore_id}/done", response_model=schemas.ChoreOut)
 def mark_done(chore_id: int, db: Session = Depends(get_db), today: date = Depends(get_today)):
     chore = _get_chore(db, chore_id)
+    if chore.interval == ONCE_INTERVAL:
+        # Jednorazowa: po wykonaniu znika z listy (razem z jej przypomnieniami).
+        out = _chore_out(chore, today).model_copy(update={"done": True, "overdue": False, "last_done": today})
+        db.delete(chore)
+        db.execute(delete(models.ReminderDismissal).filter_by(kind="chore", item_id=chore_id))
+        db.commit()
+        return out
     if chore.last_done != today:
         # Ręczny termin dotyczył tego wykonania — dalej liczymy z interwału.
         chore.logs.append(
@@ -419,7 +497,7 @@ def reminders(
         st = _status(chore, today)
         due = st.due_date
         # Po terminie pokazuje się czerwony alert, więc przypomnienie znika.
-        if st.overdue or not 0 <= (due - today).days <= chore.reminder_days:
+        if due is None or st.overdue or not 0 <= (due - today).days <= chore.reminder_days:
             continue
         if ("chore", chore.id, due) in dismissed:
             continue
@@ -434,6 +512,92 @@ def reminders(
             )
         )
     result.sort(key=lambda r: r.date)
+    return result
+
+
+# ---------- Powiadomienia (aplikacja na telefon) ----------
+
+NOTIFY_AT = time(9, 0)  # o tej godzinie przychodzą powiadomienia
+NOTIFY_HORIZON_DAYS = 60
+# Stałe identyfikatory: telefon podmienia całą listę przy każdej synchronizacji.
+NOTIFY_ID_CHORE_DUE = 100_000
+NOTIFY_ID_CHORE_REMINDER = 200_000
+NOTIFY_ID_EVENT_REMINDER = 300_000
+
+
+def _notify_at(day: date) -> datetime:
+    return datetime.combine(day, NOTIFY_AT, TIMEZONE)
+
+
+def _next_notify_slot(now: datetime) -> datetime:
+    slot = _notify_at(now.date())
+    return slot if slot > now else _notify_at(now.date() + timedelta(days=1))
+
+
+@app.get("/api/notifications", response_model=list[schemas.NotificationOut])
+def notifications(
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+    user: models.User = Depends(current_user),
+):
+    """Plan powiadomień systemowych dla telefonu zalogowanego użytkownika.
+
+    - czynność niewykonana: w dniu terminu o 9:00 (po terminie: najbliższa 9:00),
+    - przypomnienie (czynność lub wydarzenie): N dni przed terminem o 9:00.
+    Przypomnienia, których okno już trwa, są widoczne w aplikacji, więc ich nie planujemy.
+    """
+    today = now.date()
+    horizon = today + timedelta(days=NOTIFY_HORIZON_DAYS)
+    dismissed = {
+        (d.kind, d.item_id, d.due_date)
+        for d in db.scalars(
+            select(models.ReminderDismissal).where(models.ReminderDismissal.user_id == user.id)
+        )
+    }
+    result: list[schemas.NotificationOut] = []
+
+    def reminder(kind: str, base_id: int, item_id: int, title: str, due: date, days: int, at_time=None):
+        remind_day = due - timedelta(days=days)
+        at = _notify_at(remind_day)
+        if days and at > now and remind_day <= horizon and (kind, item_id, due) not in dismissed:
+            result.append(
+                schemas.NotificationOut(
+                    id=base_id + item_id,
+                    title=f"🔔 {title}",
+                    body=_reminder_subtitle(due, remind_day, at_time),
+                    at=at,
+                )
+            )
+
+    for chore in _all_chores(db):
+        st = _status(chore, today)
+        if st.due_date is None:
+            continue  # jednorazowa bez terminu — nie ma kiedy przypominać
+        if not st.done and st.due_date <= horizon:
+            at = max(_notify_at(st.due_date), _next_notify_slot(now))
+            body = st.alert_subtitle if st.overdue or st.due_date < at.date() else "Termin: dziś"
+            result.append(
+                schemas.NotificationOut(
+                    id=NOTIFY_ID_CHORE_DUE + chore.id, title=st.alert_title, body=body, at=at
+                )
+            )
+        if chore.reminder_days and not st.overdue:
+            reminder(
+                "chore", NOTIFY_ID_CHORE_REMINDER, chore.id, chore.name, st.due_date, chore.reminder_days
+            )
+
+    events = db.scalars(
+        select(models.CalendarEvent).where(
+            models.CalendarEvent.reminder_days.is_not(None),
+            models.CalendarEvent.start_date > today,
+        )
+    )
+    for ev in events:
+        reminder(
+            "event", NOTIFY_ID_EVENT_REMINDER, ev.id, ev.title, ev.start_date, ev.reminder_days, ev.start_time
+        )
+
+    result.sort(key=lambda n: n.at)
     return result
 
 
@@ -453,6 +617,8 @@ def dismiss_reminder(
         due = _get_event(db, item_id).start_date
     elif kind == "chore":
         due = _status(_get_chore(db, item_id), today).due_date
+        if due is None:
+            raise HTTPException(404, "Czynność nie ma terminu")
     else:
         raise HTTPException(404, "Nieznany rodzaj przypomnienia")
     key = dict(user_id=user.id, kind=kind, item_id=item_id, due_date=due)
@@ -484,7 +650,7 @@ def list_events(
         if not chore.in_calendar:
             continue
         due = _status(chore, today).due_date
-        if start <= due <= end:
+        if due is not None and start <= due <= end:
             events.append(
                 schemas.EventOut(
                     kind="chore",

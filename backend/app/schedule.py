@@ -4,13 +4,13 @@ import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .constants import DEADLINE_INTERVALS, PERIODIC_INTERVALS
+from .constants import DEADLINE_INTERVALS, ONCE_INTERVAL, PERIODIC_INTERVALS
 
 
 @dataclass
 class ChoreStatus:
     done: bool  # done for the current period
-    due_date: date  # when it is (or was) due next
+    due_date: date | None  # when it is (or was) due next; None = jednorazowa bez terminu
     overdue: bool  # show the red alert
     alert_title: str
     alert_subtitle: str
@@ -61,8 +61,12 @@ def chore_status(
 ) -> ChoreStatus:
     title = alert_title(name)
 
-    if interval not in PERIODIC_INTERVALS and interval not in DEADLINE_INTERVALS:
+    if interval not in PERIODIC_INTERVALS and interval not in DEADLINE_INTERVALS and interval != ONCE_INTERVAL:
         raise ValueError(f"Unknown interval: {interval}")
+
+    if interval == ONCE_INTERVAL and due_override is None:
+        # Jednorazowa bez terminu: nigdy nie jest „po terminie”, czeka na wykonanie.
+        return ChoreStatus(done=False, due_date=None, overdue=False, alert_title=title, alert_subtitle="Bez terminu")
 
     if due_override is not None:
         # Termin podany ręcznie ma pierwszeństwo przed interwałem (do najbliższego wykonania).

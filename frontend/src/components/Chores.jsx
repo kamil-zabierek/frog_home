@@ -2,6 +2,25 @@ import { useState } from "react";
 import { api } from "../api.js";
 import { usePolling } from "../usePolling.js";
 import ReminderSelect from "./ReminderSelect.jsx";
+import { addDays, toIso } from "../calendarDates.js";
+
+const ONCE = "once";
+const FILTERS = [
+  { key: "upcoming", label: "Najbliższe" },
+  { key: "recurring", label: "Cykliczne" },
+  { key: "all", label: "Wszystkie" },
+];
+const EMPTY = {
+  upcoming: "Nic do zrobienia w najbliższym tygodniu 🎉",
+  recurring: "Brak czynności cyklicznych.",
+  all: "Brak czynności.",
+};
+
+/** Najbliższe: termin w ciągu 7 dni (także po terminie) albo jednorazowe bez terminu. */
+function isUpcoming(chore, horizonIso) {
+  if (chore.due_date === null) return chore.interval === ONCE;
+  return !chore.done && chore.due_date <= horizonIso;
+}
 
 const dateFmt = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "long", year: "numeric" });
 const fmt = (iso) => (iso ? dateFmt.format(new Date(`${iso}T12:00:00`)) : "—");
@@ -71,7 +90,7 @@ function ChoreEditor({ chore, people, intervalOptions, onSave, onCancel }) {
           <input type="date" className="input" value={due} onChange={(e) => setDue(e.target.value)} />
           {due && (
             <button type="button" className="btn small" onClick={() => setDue("")}>
-              Licz z interwału
+              {interval === ONCE ? "Bez terminu" : "Licz z interwału"}
             </button>
           )}
         </div>
@@ -106,13 +125,15 @@ export default function Chores({ version, onChange }) {
   const { data: people } = usePolling("/calendar/people");
   const { data: chores, error, reload } = usePolling("/chores", version);
   const [name, setName] = useState("");
-  const [newInterval, setNewInterval] = useState("monthly");
+  // Bez wartości domyślnej — interwał trzeba świadomie wybrać.
+  const [newInterval, setNewInterval] = useState("");
   const [newDue, setNewDue] = useState("");
   const [newPerson, setNewPerson] = useState(null);
   const [newInCalendar, setNewInCalendar] = useState(false);
   const [newReminder, setNewReminder] = useState(null);
   // Czynność z rozwiniętymi ustawieniami (termin, kategoria, kalendarz).
   const [expanded, setExpanded] = useState(null);
+  const [filter, setFilter] = useState("upcoming");
 
   const personMap = Object.fromEntries((people ?? []).map((p) => [p.key, p]));
 
@@ -123,7 +144,7 @@ export default function Chores({ version, onChange }) {
 
   async function add(e) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !newInterval) return;
     await api.post("/chores", {
       name: name.trim(),
       interval: newInterval,
@@ -133,6 +154,7 @@ export default function Chores({ version, onChange }) {
       reminder_days: newReminder,
     });
     setName("");
+    setNewInterval("");
     setNewDue("");
     setNewPerson(null);
     setNewInCalendar(false);
@@ -165,6 +187,15 @@ export default function Chores({ version, onChange }) {
     refresh();
   }
 
+  const horizon = toIso(addDays(new Date(), 7));
+  const visible = (chores ?? []).filter((c) =>
+    filter === "upcoming" ? isUpcoming(c, horizon) : filter === "recurring" ? c.interval !== ONCE : true
+  );
+  if (filter === "upcoming") {
+    // Najpierw najpilniejsze; jednorazowe bez terminu na końcu.
+    visible.sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
+  }
+
   const intervalOptions = (intervals ?? []).map((i) => (
     <option key={i.key} value={i.key}>
       {i.label}
@@ -175,9 +206,25 @@ export default function Chores({ version, onChange }) {
     <section className="chores">
       {error && <div className="error">Brak połączenia z serwerem: {error}</div>}
 
+      <div className="segmented chore-filters" role="tablist">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            role="tab"
+            aria-selected={filter === f.key}
+            className={filter === f.key ? "active" : ""}
+            onClick={() => setFilter(f.key)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <div className="card">
+        {chores && !visible.length && <p className="empty">{EMPTY[filter]}</p>}
         <ul className="list">
-          {(chores ?? []).map((c) => {
+          {visible.map((c) => {
             const person = personMap[c.person];
             const open = expanded === c.id;
             return (
@@ -185,7 +232,13 @@ export default function Chores({ version, onChange }) {
                 <button
                   className="item-main"
                   onClick={() => toggle(c)}
-                  title={c.done ? "Cofnij odznaczenie" : "Oznacz jako wykonane"}
+                  title={
+                    c.interval === ONCE
+                      ? "Oznacz jako wykonane (czynność zniknie)"
+                      : c.done
+                        ? "Cofnij odznaczenie"
+                        : "Oznacz jako wykonane"
+                  }
                 >
                   <span className={`checkbox ${c.done ? "checked" : ""}`}>{c.done ? "✓" : ""}</span>
                   <span className="chore-text">
@@ -208,17 +261,25 @@ export default function Chores({ version, onChange }) {
                         </span>
                       )}
                     </span>
-                    <span className="muted">
-                      {c.interval_label} · Ostatnio: {fmt(c.last_done)} · {c.overdue ? "Termin minął: " : "Następnie: "}
-                      {fmt(c.due_date)}
-                      {c.due_manual && " (ustawiony ręcznie)"}
-                    </span>
+                    {c.interval === ONCE ? (
+                      <span className="muted">
+                        Jednorazowa ·{" "}
+                        {c.due_date ? `${c.overdue ? "Termin minął: " : "Termin: "}${fmt(c.due_date)}` : "bez terminu"}
+                      </span>
+                    ) : (
+                      <span className="muted">
+                        {c.interval_label} · Ostatnio: {fmt(c.last_done)} ·{" "}
+                        {c.overdue ? "Termin minął: " : "Następnie: "}
+                        {fmt(c.due_date)}
+                        {c.due_manual && " (ustawiony ręcznie)"}
+                      </span>
+                    )}
                   </span>
                 </button>
                 <button
                   className={`btn small chore-done-btn ${c.overdue ? "primary" : ""}`}
                   onClick={() => markDone(c)}
-                  title="Zapisz dzisiejszą datę wykonania"
+                  title={c.interval === ONCE ? "Wykonane — czynność zniknie z listy" : "Zapisz dzisiejszą datę wykonania"}
                 >
                   Wykonano
                 </button>
@@ -261,10 +322,19 @@ export default function Chores({ version, onChange }) {
             onChange={(e) => setName(e.target.value)}
             maxLength={200}
           />
-          <select className="select" value={newInterval} onChange={(e) => setNewInterval(e.target.value)}>
+          <select
+            className={`select ${newInterval ? "" : "unset"}`}
+            value={newInterval}
+            onChange={(e) => setNewInterval(e.target.value)}
+            required
+            aria-label="Interwał"
+          >
+            <option value="" disabled>
+              — wybierz interwał —
+            </option>
             {intervalOptions}
           </select>
-          <button className="btn primary" disabled={!name.trim()}>
+          <button className="btn primary" disabled={!name.trim() || !newInterval}>
             Dodaj
           </button>
         </div>

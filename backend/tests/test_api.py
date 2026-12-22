@@ -12,7 +12,8 @@ from sqlalchemy.orm import sessionmaker
 from app import database, main
 from app.constants import CATEGORY_KEYS
 from app.default_products import DEFAULT_PRODUCTS
-from app.seed import seed_products
+from app import models
+from app.seed import migrate_categories_v2, migrate_categories_v3, migrate_products_v4, seed_products
 
 engine = create_engine(
     "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -82,14 +83,14 @@ def test_shopping_no_duplicates(client):
 
 def test_default_products_list():
     assert set(DEFAULT_PRODUCTS) == CATEGORY_KEYS
-    assert all(len(names) == 20 for names in DEFAULT_PRODUCTS.values())
+    assert all(len(names) >= 5 for names in DEFAULT_PRODUCTS.values())
     all_names = [n.lower() for names in DEFAULT_PRODUCTS.values() for n in names]
     assert len(all_names) == len(set(all_names)), "nazwy muszą być unikalne"
 
 
 def test_default_products_seeded_once(client):
     products = client.get("/api/products").json()
-    assert len(products) == 300
+    assert len(products) == sum(map(len, DEFAULT_PRODUCTS.values()))
     banany = next(p for p in products if p["name"] == "Banany")
     assert banany["category"] == "owoce"
     # Zapomniany produkt nie wraca przy kolejnym starcie.
@@ -547,3 +548,247 @@ def test_done_again_before_due_moves_date(client):
     # Drugie kliknięcie tego samego dnia nic nie dubluje, a cofnięcie wraca do wczoraj.
     client.post(f"/api/chores/{chore['id']}/done")
     assert client.post(f"/api/chores/{chore['id']}/undo").json()["last_done"] == "2026-12-21"
+
+
+def test_notifications_schedule(client):
+    from datetime import datetime
+
+    from app.main import TIMEZONE, get_now
+
+    now = {"value": datetime(2026, 12, 1, 12, 0, tzinfo=TIMEZONE)}
+    main.app.dependency_overrides[get_now] = lambda: now["value"]
+    client.today["value"] = date(2026, 12, 1)
+    for c in client.get("/api/chores").json():
+        client.delete(f"/api/chores/{c['id']}")
+
+    chore = client.post(
+        "/api/chores",
+        json={"name": "Szczepienie", "interval": "yearly", "due_date": "2026-12-20", "reminder_days": 7},
+    ).json()
+    client.post(
+        "/api/events",
+        json={"title": "Dentysta", "person": "kamil", "start_date": "2026-12-10",
+              "start_time": "15:30", "reminder_days": 3},
+    )
+    plan = client.get("/api/notifications").json()
+    assert [(n["title"], n["at"][:16]) for n in plan] == [
+        ("🔔 Dentysta", "2026-12-07T09:00"),
+        ("🔔 Szczepienie", "2026-12-13T09:00"),
+        ("Wykonaj szczepienie", "2026-12-20T09:00"),
+    ]
+    assert plan[0]["body"] == "Za 3 dni, 10.12.2026, 15:30"
+    assert plan[2]["body"] == "Termin: dziś"
+
+    # Po terminie: najbliższa 9:00 (dziś już minęła → jutro), przypomnienie znika.
+    now["value"] = datetime(2026, 12, 21, 10, 0, tzinfo=TIMEZONE)
+    client.today["value"] = date(2026, 12, 21)
+    plan = client.get("/api/notifications").json()
+    assert [(n["title"], n["at"][:16]) for n in plan] == [("Wykonaj szczepienie", "2026-12-22T09:00")]
+
+    # Wykonane → nic do powiadomienia w tym okresie (następny termin za rok, poza horyzontem).
+    client.post(f"/api/chores/{chore['id']}/done")
+    assert client.get("/api/notifications").json() == []
+
+
+def test_admin_product_base(client):
+    products = client.get("/api/admin/products").json()
+    assert len(products) == sum(map(len, DEFAULT_PRODUCTS.values()))
+    keys = [p["name"].lower() for p in products]
+    assert keys == sorted(keys) and "uses" in products[0]
+
+    r = client.post("/api/admin/products", json={"name": " Kiełbasa śląska ", "category": "mieso"})
+    assert r.status_code == 201 and r.json()["name"] == "Kiełbasa śląska" and r.json()["uses"] == 0
+    pid = r.json()["id"]
+    assert client.post("/api/admin/products", json={"name": "KIEŁBASA ŚLĄSKA"}).status_code == 409
+    assert client.post("/api/admin/products", json={"name": "X", "category": "zle"}).status_code == 422
+
+    r = client.patch(f"/api/admin/products/{pid}", json={"name": "Kiełbasa krakowska", "category": "inne"})
+    assert r.json()["name"] == "Kiełbasa krakowska" and r.json()["category"] == "inne"
+    banany = next(p for p in products if p["name"] == "Banany")
+    assert client.patch(f"/api/admin/products/{pid}", json={"name": "banany"}).status_code == 409
+    # Ta sama nazwa (inna wielkość liter) dla tego samego produktu jest w porządku.
+    assert client.patch(f"/api/admin/products/{pid}", json={"name": "kiełbasa Krakowska"}).status_code == 200
+    assert "kiełbasa Krakowska" in [p["name"] for p in client.get("/api/products").json()]
+
+    assert client.delete(f"/api/admin/products/{banany['id']}").status_code == 204
+    assert client.delete(f"/api/admin/products/{banany['id']}").status_code == 404
+    assert client.patch("/api/admin/products/999999", json={"name": "Y"}).status_code == 404
+
+    # Zwykły użytkownik nie ma dostępu.
+    client.post("/api/admin/users", json={"username": "Babcia", "password": "babcia123"})
+    with TestClient(main.app) as b:
+        b.post("/api/auth/login", json={"username": "Babcia", "password": "babcia123"})
+        assert b.get("/api/admin/products").status_code == 403
+        assert b.post("/api/admin/products", json={"name": "Z"}).status_code == 403
+
+
+def test_categories_v2_migration(client):
+    cats = [c["key"] for c in client.get("/api/categories").json()]
+    assert cats.index("przyprawy") == cats.index("konserwy") + 1
+    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert by_name["Ketchup"] == "konserwy" and by_name["Sól"] == "przyprawy" and by_name["Ocet"] == "oleje"
+
+    # Baza sprzed zmiany: produkty w „Inne”, własna kolejność kategorii bez przyprawy.
+    with TestSession() as db:
+        db.query(models.AppFlag).filter_by(key="categories_v2").delete()
+        db.query(models.KnownProduct).filter(models.KnownProduct.name_key == "oregano").delete()
+        for name in ("Ketchup", "Sól"):
+            db.query(models.KnownProduct).filter_by(name=name).one().category = "inne"
+        db.add(models.ShoppingItem(name="Sól morska", category="inne"))
+        db.add(models.ShoppingItem(name="Majonez", category="nabial"))  # ręcznie ustawiona — zostaje
+        db.add(models.ShoppingItem(name="Baterie", category="inne"))
+        db.add_all(models.CategoryOrder(key=k, position=i) for i, k in enumerate(["inne", "konserwy", "owoce"]))
+        db.commit()
+        migrate_categories_v2(db)
+        migrate_categories_v2(db)  # drugi raz nic nie zmienia
+
+    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert by_name["Ketchup"] == "konserwy" and by_name["Sól"] == "przyprawy" and by_name["Oregano"] == "przyprawy"
+    items = {i["name"]: i["category"] for i in client.get("/api/shopping").json()}
+    assert items == {"Sól morska": "przyprawy", "Majonez": "nabial", "Baterie": "inne"}
+    cats = [c["key"] for c in client.get("/api/categories").json()]
+    assert cats[:4] == ["inne", "konserwy", "przyprawy", "owoce"]
+
+
+def test_categories_v3_migration(client):
+    cats = [c["key"] for c in client.get("/api/categories").json()]
+    assert cats.index("oleje") == cats.index("przyprawy") + 1
+    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert by_name["Makaron spaghetti"] == "makarony" and "Spaghetti" not in by_name
+    assert by_name["Sos sojowy"] == "oleje" and by_name["Olej słonecznikowy"] == "oleje"
+
+    # Baza sprzed zmiany: stare nazwy makaronów, oleje w „Inne”, bez nowych podpowiedzi.
+    with TestSession() as db:
+        db.query(models.AppFlag).filter_by(key="categories_v3").delete()
+        db.query(models.KnownProduct).filter(models.KnownProduct.name_key.in_(["sorbet", "banany"])).delete()
+        spaghetti = db.query(models.KnownProduct).filter_by(name="Makaron spaghetti").one()
+        spaghetti.name, spaghetti.name_key = "Spaghetti", "spaghetti"
+        for name in ("Ocet", "Sos sojowy"):
+            db.query(models.KnownProduct).filter_by(name=name).one().category = "inne"
+        db.add(models.ShoppingItem(name="penne", category="makarony"))
+        db.add(models.ShoppingItem(name="Olej z rzepaku", category="inne"))
+        db.add(models.ShoppingItem(name="Sos sojowy", category="konserwy"))  # ręcznie ustawiona — zostaje
+        db.add_all(models.CategoryOrder(key=k, position=i) for i, k in enumerate(["przyprawy", "owoce", "inne"]))
+        db.commit()
+        migrate_categories_v3(db)
+        migrate_categories_v3(db)  # drugi raz nic nie zmienia
+
+    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert by_name["Makaron spaghetti"] == "makarony" and "Spaghetti" not in by_name
+    assert by_name["Ocet"] == "oleje" and by_name["Sos sojowy"] == "oleje"
+    assert by_name["Sorbet"] == "mrozonki"  # nowa podpowiedź z v3 wraca
+    assert "Banany" not in by_name  # usunięta wcześniej — nie wraca
+    items = {i["name"]: i["category"] for i in client.get("/api/shopping").json()}
+    assert items == {"Makaron penne": "makarony", "Olej z rzepaku": "oleje", "Sos sojowy": "konserwy"}
+    cats = [c["key"] for c in client.get("/api/categories").json()]
+    assert cats[:4] == ["przyprawy", "oleje", "owoce", "inne"]
+
+
+def test_fresh_db_keeps_default_categories(client):
+    """Migracje (przenoszenie z „Inne” po słowach kluczowych) nie mieszają w domyślnych kategoriach."""
+    expected = {n: c for c, names in DEFAULT_PRODUCTS.items() for n in names}
+    actual = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert actual == expected
+
+
+def test_products_v4_migration(client):
+    with TestSession() as db:
+        db.query(models.AppFlag).filter_by(key="products_v4").delete()
+        db.query(models.KnownProduct).filter(models.KnownProduct.name_key.in_(["oscypek", "banany"])).delete()
+        db.commit()
+        migrate_products_v4(db)
+        migrate_products_v4(db)
+    by_name = {p["name"]: p["category"] for p in client.get("/api/products").json()}
+    assert by_name["Oscypek"] == "nabial" and "Banany" not in by_name
+
+
+def test_recipes(client):
+    import base64
+
+    cats = [c["key"] for c in client.get("/api/recipe-categories").json()]
+    assert cats == ["zupy", "ciasta", "zapiekanki"]
+    seeded = {r["title"]: r for r in client.get("/api/recipes").json()}
+    assert set(seeded) == {"Ciasto na pizzę (cienkie)", "Naleśniki"}
+    assert seeded["Naleśniki"]["category"] == "ciasta" and len(seeded["Naleśniki"]["steps"]) == 5
+    assert not seeded["Naleśniki"]["has_image"]
+    assert seeded["Ciasto na pizzę (cienkie)"]["category"] == "ciasta"
+
+    # Baza, do której ciasto na pizzę trafiło jeszcze do „Zapiekanek”.
+    from app.recipes import seed_recipes
+    with TestSession() as db:
+        db.query(models.Recipe).filter_by(title="Ciasto na pizzę (cienkie)").one().category = "zapiekanki"
+        db.query(models.AppFlag).filter_by(key="recipes_pizza_dough_v2").delete()
+        db.commit()
+        seed_recipes(db)
+    pizza = next(r for r in client.get("/api/recipes").json() if r["title"].startswith("Ciasto na pizzę"))
+    assert pizza["category"] == "ciasta"
+    assert len(client.get("/api/recipes").json()) == 2  # nic się nie zdublowało
+
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG fake").decode()
+    r = client.post("/api/recipes", json={
+        "title": " Żurek ", "category": "zupy", "servings": " ",
+        "ingredients": ["1 l zakwasu", "  ", "kiełbasa"], "steps": ["Gotuj", ""], "image": png,
+    })
+    assert r.status_code == 201
+    rec = r.json()
+    assert rec["title"] == "Żurek" and rec["servings"] is None
+    assert rec["ingredients"] == ["1 l zakwasu", "kiełbasa"] and rec["steps"] == ["Gotuj"]
+    assert rec["has_image"] and rec["image_version"] == 1
+    img = client.get(f"/api/recipes/{rec['id']}/image")
+    assert img.status_code == 200 and img.content == b"\x89PNG fake" and img.headers["content-type"] == "image/png"
+
+    body = {"title": "Żurek", "category": "zupy", "ingredients": [], "steps": []}
+    r = client.put(f"/api/recipes/{rec['id']}", json=body)  # bez "image" — zdjęcie zostaje
+    assert r.json()["has_image"] and r.json()["image_version"] == 1
+    r = client.put(f"/api/recipes/{rec['id']}", json={**body, "image": ""})
+    assert not r.json()["has_image"]
+    assert client.get(f"/api/recipes/{rec['id']}/image").status_code == 404
+
+    assert client.post("/api/recipes", json={**body, "category": "x"}).status_code == 422
+    assert client.post("/api/recipes", json={**body, "image": "data:text/html;base64,PGI+"}).status_code == 422
+    assert client.delete(f"/api/recipes/{rec['id']}").status_code == 204
+    assert client.delete(f"/api/recipes/{rec['id']}").status_code == 404
+
+
+def test_one_time_chores(client):
+    from datetime import timedelta
+
+    assert client.get("/api/intervals").json()[0] == {"key": "once", "label": "jednorazowa"}
+    today = client.today["value"]
+
+    # Bez terminu: brak alertu, przypomnienia, powiadomienia i wpisu w kalendarzu.
+    r = client.post("/api/chores", json={"name": "Wymienić żarówkę", "interval": "once",
+                                         "in_calendar": True, "reminder_days": 3})
+    assert r.status_code == 201
+    loose = r.json()
+    assert loose["interval_label"] == "jednorazowa" and loose["due_date"] is None and not loose["overdue"]
+    span = {"start": str(today - timedelta(days=40)), "end": str(today + timedelta(days=400))}
+    assert "Wymienić żarówkę" not in [e["title"] for e in client.get("/api/events", params=span).json()]
+    assert client.get("/api/alerts").json() == []
+    assert client.get("/api/reminders").json() == []
+    assert not [n for n in client.get("/api/notifications").json() if "żarówk" in n["title"]]
+    assert client.post(f"/api/reminders/chore/{loose['id']}/dismiss").status_code == 404
+
+    # Z terminem: działa jak termin ręczny (przypomnienie, potem czerwony alert).
+    due = today + timedelta(days=2)
+    dated = client.post("/api/chores", json={"name": "Odebrać paczkę", "interval": "once",
+                                             "due_date": str(due), "reminder_days": 3}).json()
+    assert dated["due_date"] == str(due)
+    assert [r["title"] for r in client.get("/api/reminders").json()] == ["Odebrać paczkę"]
+    client.today["value"] = due
+    assert [a["title"] for a in client.get("/api/alerts").json()] == ["Wykonaj odebrać paczkę"]
+
+    # Wykonanie usuwa czynność jednorazową; cykliczne zostają.
+    r = client.post(f"/api/chores/{dated['id']}/done")
+    assert r.status_code == 200 and r.json()["done"]
+    client.post(f"/api/chores/{loose['id']}/done")
+    names = [c["name"] for c in client.get("/api/chores").json()]
+    assert "Odebrać paczkę" not in names and "Wymienić żarówkę" not in names
+    assert len(names) == 6
+    assert dated["id"] not in [a["chore_id"] for a in client.get("/api/alerts").json()]
+    assert client.post(f"/api/chores/{dated['id']}/done").status_code == 404
+
+    # Zmiana cyklicznej na jednorazową bez terminu.
+    first = client.get("/api/chores").json()[0]
+    r = client.patch(f"/api/chores/{first['id']}", json={"interval": "once", "due_date": None})
+    assert r.json()["due_date"] is None and r.json()["interval"] == "once"

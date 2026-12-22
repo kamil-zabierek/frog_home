@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePolling } from "../usePolling.js";
 import EventForm from "./EventForm.jsx";
 import {
@@ -76,6 +76,15 @@ export default function CalendarView({ onOpenChores, onChange }) {
   const [cursor, setCursor] = useState(() => new Date());
   // null = formularz zamknięty; {} / {start_date} = nowe; obiekt z id = edycja.
   const [editing, setEditing] = useState(null);
+  const yearGridRef = useRef(null);
+
+  // Po wejściu w widok roku przewiń do miesiąca kursora (na starcie: bieżący miesiąc).
+  useEffect(() => {
+    if (view !== "year") return;
+    const card = yearGridRef.current?.children[cursor.getMonth()];
+    card?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   const [rangeStart, rangeEnd] = visibleRange(view, cursor);
   const { data: events, error, reload } = usePolling(
@@ -130,63 +139,65 @@ export default function CalendarView({ onOpenChores, onChange }) {
 
   return (
     <section className="calendar">
-      <div className="cal-legend" aria-label="Legenda — kliknij, aby ukryć lub pokazać">
-        {(people ?? []).map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            className={`legend-item ${hidden.includes(p.key) ? "off" : ""}`}
-            style={{ "--c": p.color }}
-            onClick={() => togglePerson(p.key)}
-            aria-pressed={!hidden.includes(p.key)}
-            title={hidden.includes(p.key) ? "Pokaż" : "Ukryj"}
-          >
-            <span className="legend-dot" />
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="cal-toolbar">
-        <div className="cal-nav">
-          <button type="button" className="btn nav-btn" onClick={() => shift(-1)} aria-label="Wstecz">
-            ‹
-          </button>
-          <button type="button" className="btn nav-btn" onClick={() => setCursor(new Date())}>
-            Dziś
-          </button>
-          <button type="button" className="btn nav-btn" onClick={() => shift(1)} aria-label="Dalej">
-            ›
-          </button>
-        </div>
-        <h2 className="cal-title">{title}</h2>
-        <div className="segmented" role="tablist">
-          {VIEWS.map((v) => (
+      <div className="cal-header">
+        <div className="cal-legend" aria-label="Legenda — kliknij, aby ukryć lub pokazać">
+          {(people ?? []).map((p) => (
             <button
-              key={v.key}
+              key={p.key}
               type="button"
-              role="tab"
-              aria-selected={view === v.key}
-              className={view === v.key ? "active" : ""}
-              onClick={() => setView(v.key)}
+              className={`legend-item ${hidden.includes(p.key) ? "off" : ""}`}
+              style={{ "--c": p.color }}
+              onClick={() => togglePerson(p.key)}
+              aria-pressed={!hidden.includes(p.key)}
+              title={hidden.includes(p.key) ? "Pokaż" : "Ukryj"}
             >
-              {v.label}
+              <span className="legend-dot" />
+              {p.label}
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => setEditing({ start_date: toIso(view === "week" ? startOfWeek(cursor) : cursor) })}
-        >
-          + Dodaj
-        </button>
+
+        <div className="cal-toolbar">
+          <div className="cal-nav">
+            <button type="button" className="btn nav-btn" onClick={() => shift(-1)} aria-label="Wstecz">
+              ‹
+            </button>
+            <button type="button" className="btn nav-btn" onClick={() => setCursor(new Date())}>
+              Dziś
+            </button>
+            <button type="button" className="btn nav-btn" onClick={() => shift(1)} aria-label="Dalej">
+              ›
+            </button>
+          </div>
+          <h2 className="cal-title">{title}</h2>
+          <div className="segmented" role="tablist">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                role="tab"
+                aria-selected={view === v.key}
+                className={view === v.key ? "active" : ""}
+                onClick={() => setView(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setEditing({ start_date: toIso(view === "week" ? startOfWeek(cursor) : cursor) })}
+          >
+            + Dodaj
+          </button>
+        </div>
       </div>
 
       {error && <div className="error">Brak połączenia z serwerem: {error}</div>}
 
       {view === "year" && (
-        <div className="year-grid">
+        <div className="year-grid" ref={yearGridRef}>
           {Array.from({ length: 12 }, (_, m) => {
             const monthStart = new Date(cursor.getFullYear(), m, 1);
             return (

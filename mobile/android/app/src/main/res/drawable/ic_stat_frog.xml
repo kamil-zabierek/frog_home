@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikonka powiadomień: biała sylwetka żaby (Android barwi ją jednym kolorem). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,40a26,18 0 1,0 52,0a26,18 0 1,0 -52,0zM8,22a10,10 0 1,0 20,0a10,10 0 1,0 -20,0zM36,22a10,10 0 1,0 20,0a10,10 0 1,0 -20,0zM13,22a5,5 0 1,1 10,0a5,5 0 1,1 -10,0zM41,22a5,5 0 1,1 10,0a5,5 0 1,1 -10,0z"/>
+</vector>

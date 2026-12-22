@@ -3,27 +3,83 @@
 const icons = {
   owoce: (
     <>
-      <path d="M24 14c-3-6-9-7-12-6 1 4 5 7 12 6z" fill="#4caf50" />
-      <path d="M24 16c0-4 1-8 4-10" stroke="#6d4c41" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-      <path d="M24 17c-4-3-14-3-15 8 0 10 7 17 11 17 2 0 3-1 4-1s2 1 4 1c4 0 11-7 11-17-1-11-11-11-15-8z" fill="#e53935" />
-      <path d="M15 24c0-3 2-5 4-5" stroke="#ffcdd2" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      <path d="M5 13c3 12 17 16 30 8l3-3c0 2-1 4-3 6-10 10-26 9-31-2-1-3-1-6 1-9z" fill="#fdd835" />
+      <path d="M5 13c2 8 10 12 18 12" stroke="#f9a825" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+      <path d="M5 13l-1-3M38 18l2-2" stroke="#6d4c41" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M35 18c-3 0-4 3-4 6 0 3-5 6-5 11 0 5 4 9 9 9s9-4 9-9c0-5-5-8-5-11 0-3-1-6-4-6z" fill="#c0ca33" />
+      <path d="M35 18c0-2 1-4 2-5" stroke="#6d4c41" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M30 34c0-2 1-4 3-5" stroke="#f0f4c3" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M17 27c-1-3 1-6 4-7" stroke="#6d4c41" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M18 24c1-3 5-4 8-3-1 3-5 4-8 3z" fill="#4caf50" />
+      <path d="M17 28c-3-2-11-2-11 7 0 7 5 12 8 12 1 0 2-1 3-1s2 1 3 1c3 0 8-5 8-12 0-9-8-9-11-7z" fill="#e53935" />
+      <path d="M10 33c0-2 1-3 3-3" stroke="#ffcdd2" strokeWidth="2" fill="none" strokeLinecap="round" />
     </>
   ),
   warzywa: (
     <>
-      <path d="M30 14c2-6 7-8 10-8-1 4-4 8-10 8z" fill="#43a047" />
-      <path d="M30 14c0-6-2-9-5-10 0 4 1 8 5 10z" fill="#66bb6a" />
-      <path d="M31 13c3 3 4 6 2 8L12 42c-2 2-5-1-3-3l18-25c1-2 3-2 4-1z" fill="#fb8c00" />
-      <path d="M20 26l4 3M16 32l3 2M24 20l3 2" stroke="#e65100" strokeWidth="2" strokeLinecap="round" />
+      <path d="M31 26c-1-8-4-15-9-21 6 4 10 12 11 21z" fill="#2e7d32" />
+      <path d="M37 26c1-8 4-15 9-21-6 4-10 12-11 21z" fill="#388e3c" />
+      <path d="M32 26c-1-9 0-17 2-24 2 7 3 15 2 24z" fill="#43a047" />
+      <rect x="30" y="23" width="8" height="21" rx="3" fill="#f1f8e9" stroke="#c5e1a5" strokeWidth="1" />
+      <path d="M30 26c0-2 1-3 3-3h2c2 0 3 1 3 3v6h-8z" fill="#aed581" />
+      <path d="M31 44l-2 3M34 44v3M37 44l2 3" stroke="#bcaaa4" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M18 11c-1-4 0-7 2-9 1 3 0 6-2 9z" fill="#43a047" />
+      <path d="M19 12c2-3 5-5 9-5-1 3-5 5-9 5z" fill="#66bb6a" />
+      <path d="M16 11c-3-2-7-2-9-1 2 2 6 3 9 1z" fill="#2e7d32" />
+      <path d="M16 11c4 0 7 3 6 7L10 43c-1 2-4 1-4-1l5-27c1-3 3-4 5-4z" fill="#fb8c00" />
+      <path d="M13 20l4 1M11 28l4 1M9 36l3 1" stroke="#e65100" strokeWidth="2" strokeLinecap="round" />
     </>
   ),
   konserwy: (
     <>
-      <path d="M10 12v24c0 3 6 5 14 5s14-2 14-5V12z" fill="#90a4ae" />
-      <path d="M10 19c0 3 6 5 14 5s14-2 14-5v12c0 3-6 5-14 5s-14-2-14-5z" fill="#d32f2f" />
-      <ellipse cx="24" cy="12" rx="14" ry="5" fill="#b0bec5" />
-      <ellipse cx="24" cy="12" rx="10" ry="3" fill="#cfd8dc" />
-      <circle cx="24" cy="29" r="4" fill="#ffeb3b" />
+      <rect x="25" y="6" width="18" height="6" rx="2" fill="#e53935" />
+      <path d="M26 12h16c2 0 3 2 3 4v24c0 3-2 5-5 5H28c-3 0-5-2-5-5V16c0-2 1-4 3-4z" fill="#e3f2fd" stroke="#90caf9" strokeWidth="1.5" />
+      <path d="M24 22h20v14H24z" fill="#ef5350" opacity=".85" />
+      <rect x="27" y="25" width="14" height="8" rx="1.5" fill="#fff8e1" />
+      <path d="M30 29h8" stroke="#c62828" strokeWidth="2" strokeLinecap="round" />
+      <path d="M27 16v4" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <path d="M3 22v18c0 2 5 4 11 4s11-2 11-4V22z" fill="#90a4ae" />
+      <path d="M3 27c0 2 5 4 11 4s11-2 11-4v9c0 2-5 4-11 4s-11-2-11-4z" fill="#43a047" />
+      <ellipse cx="14" cy="22" rx="11" ry="4" fill="#b0bec5" />
+      <ellipse cx="14" cy="22" rx="8" ry="2.5" fill="#cfd8dc" />
+      <circle cx="14" cy="34" r="3" fill="#ffeb3b" />
+    </>
+  ),
+  przyprawy: (
+    <>
+      <path d="M8 18c0-4 3-8 7-8s7 4 7 8z" fill="#cfd8dc" />
+      <circle cx="12" cy="14" r="1" fill="#607d8b" />
+      <circle cx="15" cy="12.5" r="1" fill="#607d8b" />
+      <circle cx="18" cy="14" r="1" fill="#607d8b" />
+      <circle cx="15" cy="15.5" r="1" fill="#607d8b" />
+      <rect x="7" y="17" width="16" height="3" rx="1" fill="#90a4ae" />
+      <path d="M8 20h14l1 20c0 2-2 4-4 4h-8c-2 0-4-2-4-4z" fill="#f5f5f5" stroke="#b0bec5" strokeWidth="1.5" />
+      <path d="M8.5 30h13.5l.5 10c0 2-2 3-3 3h-9c-1 0-2.5-1-2.5-3z" fill="#fff" />
+      <text x="15" y="31" textAnchor="middle" fontSize="8" fontWeight="700" fill="#1e88e5" fontFamily="sans-serif">S</text>
+      <path d="M26 18c0-4 3-8 7-8s7 4 7 8z" fill="#cfd8dc" />
+      <circle cx="31" cy="14" r="1" fill="#37474f" />
+      <circle cx="35" cy="14" r="1" fill="#37474f" />
+      <circle cx="33" cy="12" r="1" fill="#37474f" />
+      <rect x="25" y="17" width="16" height="3" rx="1" fill="#90a4ae" />
+      <path d="M26 20h14l1 20c0 2-2 4-4 4h-8c-2 0-4-2-4-4z" fill="#5d4037" stroke="#3e2723" strokeWidth="1.5" />
+      <text x="33" y="31" textAnchor="middle" fontSize="8" fontWeight="700" fill="#fff" fontFamily="sans-serif">P</text>
+      <path d="M28 23v12" stroke="#8d6e63" strokeWidth="1.5" strokeLinecap="round" />
+    </>
+  ),
+  oleje: (
+    <>
+      <rect x="11" y="3" width="8" height="5" rx="1.5" fill="#2e7d32" />
+      <path d="M12 8h6v6c5 2 8 6 8 11v16c0 2-2 4-4 4H8c-2 0-4-2-4-4V25c0-5 3-9 8-11z" fill="#fbc02d" opacity=".9" />
+      <path d="M12 8h6v6c5 2 8 6 8 11v3H4v-3c0-5 3-9 8-11z" fill="#fff59d" opacity=".7" />
+      <rect x="7" y="28" width="16" height="10" rx="2" fill="#43a047" />
+      <ellipse cx="15" cy="33" rx="3.5" ry="2.5" fill="#c0ca33" />
+      <path d="M8 22c1-3 2-4 4-5" stroke="#fffde7" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M34 10h4l-1-4h-2z" fill="#c62828" />
+      <rect x="33" y="10" width="6" height="4" rx="1" fill="#e53935" />
+      <path d="M33 14h6v3c4 2 6 5 6 9v15c0 2-1 3-3 3H30c-2 0-3-1-3-3V26c0-4 2-7 6-9z" fill="#4e342e" />
+      <rect x="29" y="28" width="14" height="9" rx="1.5" fill="#fff8e1" />
+      <path d="M32 32.5h8" stroke="#c62828" strokeWidth="2" strokeLinecap="round" />
+      <path d="M30 24c0-2 1-4 3-5" stroke="#8d6e63" strokeWidth="1.5" fill="none" strokeLinecap="round" />
     </>
   ),
   napoje: (
@@ -67,19 +123,29 @@ const icons = {
   ),
   nabial: (
     <>
-      <path d="M17 4h12v6l5 7v24c0 2-1 3-3 3H15c-2 0-3-1-3-3V17l5-7z" fill="#e3f2fd" stroke="#90caf9" strokeWidth="1.5" />
-      <rect x="17" y="3" width="12" height="4" rx="1" fill="#1e88e5" />
-      <path d="M12 24h22v12H12z" fill="#1e88e5" />
-      <path d="M19 30c2-3 6-3 8 0" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M36 6c-6 0-10 9-10 16s4 11 10 11 10-4 10-11-4-16-10-16z" fill="#fff8e1" stroke="#d7ccc8" strokeWidth="1.5" />
+      <path d="M31 14c1-2 2-3 3-4" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
+      <path d="M3 31L25 18l10 13z" fill="#ffe082" />
+      <path d="M3 31h32v12H3z" fill="#ffca28" />
+      <path d="M3 31h32" stroke="#f9a825" strokeWidth="1" />
+      <circle cx="10" cy="37" r="2.5" fill="#f9a825" />
+      <circle cx="21" cy="39" r="2" fill="#f9a825" />
+      <circle cx="28" cy="35" r="1.5" fill="#f9a825" />
+      <ellipse cx="22" cy="26" rx="2.5" ry="1.3" fill="#ffca28" />
+      <ellipse cx="15" cy="29" rx="1.8" ry="1" fill="#ffca28" />
     </>
   ),
   mieso: (
     <>
-      <path d="M12 34l-5 6" stroke="#eceff1" strokeWidth="5" strokeLinecap="round" />
-      <circle cx="6" cy="41" r="3.5" fill="#eceff1" />
-      <path d="M10 22c0-9 8-14 17-13 9 1 14 8 12 17-2 8-10 12-17 11-7-1-12-6-12-15z" fill="#e57373" />
-      <path d="M14 22c0-6 6-10 13-9 7 1 10 6 9 12-1 6-7 9-12 8-6-1-10-5-10-11z" fill="#ef5350" />
-      <ellipse cx="27" cy="22" rx="4" ry="3" fill="#ffcdd2" />
+      <path d="M21 27L9 39" stroke="#bdbdbd" strokeWidth="7" strokeLinecap="round" />
+      <circle cx="6" cy="38" r="4" fill="#fafafa" stroke="#bdbdbd" strokeWidth="1.5" />
+      <circle cx="10" cy="42" r="4" fill="#fafafa" stroke="#bdbdbd" strokeWidth="1.5" />
+      <path d="M21 27L9 39" stroke="#fafafa" strokeWidth="4.5" strokeLinecap="round" />
+      <path d="M41 7c-6-5-18-2-23 6-4 6-4 13 0 16s10 4 16 0c8-5 12-17 7-22z" fill="#d9822b" />
+      <path d="M38 10c-4-3-12-1-15 4" stroke="#f4b866" strokeWidth="3" fill="none" strokeLinecap="round" />
+      <circle cx="31" cy="20" r="1.3" fill="#a85d1a" />
+      <circle cx="25" cy="24" r="1.1" fill="#a85d1a" />
+      <circle cx="35" cy="15" r="1" fill="#a85d1a" />
     </>
   ),
   mrozonki: (

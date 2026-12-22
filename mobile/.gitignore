@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# Cache Gradle i klucz podpisu (debug.keystore) — NIE usuwaj .cache/android,
+# bo kolejne APK nie zainstalują się jako aktualizacja (inny podpis).
+.cache/
