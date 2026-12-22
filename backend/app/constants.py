@@ -1,6 +1,7 @@
 """Słowniki aplikacji wczytywane z app/data/*.json (kategorie, interwały, osoby, przypomnienia)."""
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -18,38 +19,52 @@ def _default_key(items: list[dict]) -> str:
 
 
 SHOPPING_CATEGORIES: list[dict[str, str]] = load_json("shopping_categories.json")
-CATEGORY_KEYS = {c["key"] for c in SHOPPING_CATEGORIES}
+CATEGORY_KEYS = frozenset(c["key"] for c in SHOPPING_CATEGORIES)
 DEFAULT_CATEGORY = _default_key(SHOPPING_CATEGORIES)
 
 # Czynność jednorazowa: z terminem albo bez; po wykonaniu jest usuwana.
 ONCE_INTERVAL = "once"
-# Interwały: jednorazowy, okresowe (co `weeks` tygodni / `months` miesięcy)
-# i „do N. dnia miesiąca” (`by_day_of_month`). Kolejność z pliku = kolejność na liście.
-INTERVALS: list[dict] = load_json("chore_intervals.json")
-ONCE_LABEL = next(i["label"] for i in INTERVALS if i["key"] == ONCE_INTERVAL)
-# (etykieta, tygodnie, miesiące)
-PERIODIC_INTERVALS: dict[str, tuple[str, int, int]] = {
-    i["key"]: (i["label"], i.get("weeks", 0), i.get("months", 0))
-    for i in INTERVALS
-    if "weeks" in i or "months" in i
-}
-# (etykieta, dzień miesiąca)
-DEADLINE_INTERVALS: dict[str, tuple[str, int]] = {
-    i["key"]: (i["label"], i["by_day_of_month"]) for i in INTERVALS if "by_day_of_month" in i
-}
-INTERVAL_KEYS = {i["key"] for i in INTERVALS}
+
+
+@dataclass(frozen=True)
+class Interval:
+    """Interwał czynności: jednorazowy, okresowy (co `weeks` tygodni / `months` miesięcy)
+    albo „do N. dnia miesiąca” (`by_day_of_month`)."""
+
+    key: str
+    label: str
+    weeks: int = 0
+    months: int = 0
+    by_day_of_month: int | None = None
+
+    @property
+    def is_once(self) -> bool:
+        return self.key == ONCE_INTERVAL
+
+    @property
+    def is_deadline(self) -> bool:
+        return self.by_day_of_month is not None
+
+    @property
+    def is_periodic(self) -> bool:
+        return not self.is_once and not self.is_deadline
+
+
+# Kolejność z pliku = kolejność na liście wyboru.
+INTERVALS: dict[str, Interval] = {i["key"]: Interval(**i) for i in load_json("chore_intervals.json")}
 
 
 def interval_options() -> list[dict[str, str]]:
-    return [{"key": i["key"], "label": i["label"]} for i in INTERVALS]
+    return [{"key": i.key, "label": i.label} for i in INTERVALS.values()]
 
 
 # Kategorie kalendarza (osoby) — kolor używany w legendzie i na wydarzeniach.
 CALENDAR_PEOPLE: list[dict[str, str]] = load_json("calendar_people.json")
-PERSON_KEYS = {p["key"] for p in CALENDAR_PEOPLE}
+PERSON_KEYS = frozenset(p["key"] for p in CALENDAR_PEOPLE)
+PERSON_COLORS = {p["key"]: p["color"] for p in CALENDAR_PEOPLE}
+# Kolor przypomnienia czynności bez kategorii.
+NO_PERSON_COLOR = "#607d8b"
 
 # Przypomnienia: ile dni przed terminem pokazać pasek w kolorze kategorii.
 REMINDER_OPTIONS: list[dict] = load_json("reminder_options.json")
-REMINDER_DAYS = {o["days"] for o in REMINDER_OPTIONS}
-# Kolor przypomnienia czynności bez kategorii.
-NO_PERSON_COLOR = "#607d8b"
+REMINDER_DAYS = frozenset(o["days"] for o in REMINDER_OPTIONS)

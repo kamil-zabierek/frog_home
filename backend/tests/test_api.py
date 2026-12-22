@@ -1,60 +1,15 @@
-import os
-from datetime import date
+from datetime import date, datetime
 
-os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.pool import StaticPool
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import select
 
-from app import database, main
 from app import models
 from app.constants import load_json
+from app.database import SessionLocal
+from app.main import app
 from app.seed import seed
 
-
 PRODUCTS = load_json("products.json")
-# Czynności nie mają danych startowych — testy zakładają sobie stały zestaw.
-TEST_CHORES = [
-    {"name": "Sprzątanie łazienki", "interval": "biweekly"},
-    {"name": "Czyszczenie wentylacji", "interval": "bimonthly"},
-    {"name": "Czyszczenie suszarki", "interval": "quarterly"},
-    {"name": "Czyszczenie zmywarki", "interval": "quarterly"},
-    {"name": "Płatność za przedszkole", "interval": "by_day_5"},
-    {"name": "Płatność za żłobek", "interval": "by_day_5"},
-]
-
-engine = create_engine(
-    "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-)
-TestSession = sessionmaker(bind=engine, expire_on_commit=False)
-
-
-@pytest.fixture
-def client(monkeypatch):
-    database.Base.metadata.drop_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
-    monkeypatch.setattr(main, "SessionLocal", TestSession)
-    today = {"value": date(2026, 12, 1)}
-    original_get_today = main.get_today
-    monkeypatch.setattr(main, "get_today", lambda: today["value"])
-
-    def get_db():
-        with TestSession() as db:
-            yield db
-
-    main.app.dependency_overrides[database.get_db] = get_db
-    main.app.dependency_overrides[original_get_today] = lambda: today["value"]
-    with TestClient(main.app) as c:
-        c.today = today
-        with TestSession() as db:
-            db.add_all(models.Chore(created_on=today["value"], **ch) for ch in TEST_CHORES)
-            db.commit()
-        assert c.post("/api/auth/login", json={"username": "admin", "password": "admin"}).status_code == 200
-        yield c
-    main.app.dependency_overrides.clear()
 
 
 def test_seed_chores(client):
@@ -102,7 +57,7 @@ def test_products_seeded_from_json(client):
     assert banany["category"] == "owoce"
     # Zapomniany produkt nie wraca przy kolejnym starcie (tabela nie jest pusta).
     client.delete(f"/api/products/{banany['id']}")
-    with TestSession() as db:
+    with SessionLocal() as db:
         seed(db)
     assert "Banany" not in [p["name"] for p in client.get("/api/products").json()]
 
@@ -141,12 +96,12 @@ def test_category_order(client):
     assert [c["key"] for c in client.get("/api/categories").json()] == new_order
     # Brakująca, zdublowana lub nieznana kategoria jest odrzucana.
     assert client.put("/api/categories/order", json={"keys": keys[1:]}).status_code == 422
-    assert client.put("/api/categories/order", json={"keys": keys + ["owoce"]}).status_code == 422
-    assert client.put("/api/categories/order", json={"keys": keys[1:] + ["zle"]}).status_code == 422
+    assert client.put("/api/categories/order", json={"keys": [*keys, "owoce"]}).status_code == 422
+    assert client.put("/api/categories/order", json={"keys": [*keys[1:], "zle"]}).status_code == 422
 
 
 def test_alert_and_done_flow(client):
-    client.today["value"] = date(2026, 12, 11)
+    client.today.value = date(2026, 12, 11)
     alerts = client.get("/api/alerts").json()
     titles = {a["title"] for a in alerts}
     assert titles == {"Wykonaj płatność za przedszkole", "Wykonaj płatność za żłobek"}
@@ -169,8 +124,13 @@ def test_calendar_people(client):
 def test_calendar_events_crud(client):
     r = client.post(
         "/api/events",
-        json={"title": " Dentysta ", "person": "kamil", "start_date": "2026-12-23",
-              "start_time": "10:00", "end_time": "11:30"},
+        json={
+            "title": " Dentysta ",
+            "person": "kamil",
+            "start_date": "2026-12-23",
+            "start_time": "10:00",
+            "end_time": "11:30",
+        },
     )
     assert r.status_code == 201
     ev = r.json()
@@ -179,8 +139,7 @@ def test_calendar_events_crud(client):
     # Kilkudniowe, całodniowe.
     client.post(
         "/api/events",
-        json={"title": "Ferie", "person": "dzieci", "start_date": "2026-12-28",
-              "end_date": "2027-01-03"},
+        json={"title": "Ferie", "person": "dzieci", "start_date": "2026-12-28", "end_date": "2027-01-03"},
     )
     client.post("/api/events", json={"title": "Kino", "person": "razem", "start_date": "2027-02-01"})
 
@@ -203,7 +162,10 @@ def test_calendar_events_crud(client):
 
 def test_calendar_event_validation(client):
     base = {"title": "X", "person": "kamil", "start_date": "2026-12-23"}
-    post = lambda **kw: client.post("/api/events", json={**base, **kw}).status_code
+
+    def post(**kw):
+        return client.post("/api/events", json={**base, **kw}).status_code
+
     assert post(person="ktos") == 422
     assert post(end_date="2026-12-22") == 422
     assert post(start_time="25:00") == 422
@@ -213,11 +175,16 @@ def test_calendar_event_validation(client):
 
 
 def test_chore_manual_due_date_person_and_calendar(client):
-    client.today["value"] = date(2026, 12, 22)
+    client.today.value = date(2026, 12, 22)
     r = client.post(
         "/api/chores",
-        json={"name": "Szczepienie Hesi", "interval": "yearly", "due_date": "2027-10-30",
-              "person": "hesia", "in_calendar": True},
+        json={
+            "name": "Szczepienie Hesi",
+            "interval": "yearly",
+            "due_date": "2027-10-30",
+            "person": "hesia",
+            "in_calendar": True,
+        },
     )
     assert r.status_code == 201
     chore = r.json()
@@ -225,8 +192,10 @@ def test_chore_manual_due_date_person_and_calendar(client):
     assert chore["person"] == "hesia" and chore["in_calendar"]
 
     def cal(start, end):
-        return [(e["kind"], e["title"], e["start_date"], e["person"])
-                for e in client.get(f"/api/events?start={start}&end={end}").json()]
+        return [
+            (e["kind"], e["title"], e["start_date"], e["person"])
+            for e in client.get(f"/api/events?start={start}&end={end}").json()
+        ]
 
     assert cal("2027-10-01", "2027-10-31") == [("chore", "Szczepienie Hesi", "2027-10-30", "hesia")]
 
@@ -257,22 +226,27 @@ def test_chore_person_validation(client):
 
 
 def test_event_reminders(client):
-    client.today["value"] = date(2026, 12, 20)
+    client.today.value = date(2026, 12, 20)
     ev = client.post(
         "/api/events",
-        json={"title": "Wigilia", "person": "razem", "start_date": "2026-12-24",
-              "start_time": "17:00", "reminder_days": 3},
+        json={
+            "title": "Wigilia",
+            "person": "razem",
+            "start_date": "2026-12-24",
+            "start_time": "17:00",
+            "reminder_days": 3,
+        },
     ).json()
     assert ev["reminder_days"] == 3
     client.post("/api/events", json={"title": "Bez przyp.", "person": "kamil", "start_date": "2026-12-21"})
 
     assert client.get("/api/reminders").json() == []  # 4 dni przed — jeszcze nie
-    client.today["value"] = date(2026, 12, 21)
+    client.today.value = date(2026, 12, 21)
     rem = client.get("/api/reminders").json()
     assert [(r["kind"], r["title"], r["subtitle"], r["color"]) for r in rem] == [
         ("event", "Wigilia", "Za 3 dni, 24.12.2026, 17:00", "#fbc02d")
     ]
-    client.today["value"] = date(2026, 12, 23)
+    client.today.value = date(2026, 12, 23)
     assert client.get("/api/reminders").json()[0]["subtitle"].startswith("Jutro")
 
     # Zamknięte nie wraca… dopóki nie zmieni się termin.
@@ -282,17 +256,22 @@ def test_event_reminders(client):
     client.put(f"/api/events/{ev['id']}", json={**upd, "start_date": "2026-12-25"})
     assert [r["title"] for r in client.get("/api/reminders").json()] == ["Wigilia"]
 
-    client.today["value"] = date(2026, 12, 26)  # po wydarzeniu
+    client.today.value = date(2026, 12, 26)  # po wydarzeniu
     assert client.get("/api/reminders").json() == []
     assert client.post("/api/events", json={**upd, "start_date": "2027-01-01", "reminder_days": 2}).status_code == 422
 
 
 def test_chore_reminders(client):
-    client.today["value"] = date(2027, 10, 20)
+    client.today.value = date(2027, 10, 20)
     chore = client.post(
         "/api/chores",
-        json={"name": "Szczepienie Hesi", "interval": "yearly", "due_date": "2027-10-30",
-              "person": "hesia", "reminder_days": 7},
+        json={
+            "name": "Szczepienie Hesi",
+            "interval": "yearly",
+            "due_date": "2027-10-30",
+            "person": "hesia",
+            "reminder_days": 7,
+        },
     ).json()
     assert chore["reminder_days"] == 7
     assert client.get("/api/reminders").json() == []
@@ -300,7 +279,7 @@ def test_chore_reminders(client):
     client.patch(f"/api/chores/{chore['id']}", json={"reminder_days": 14})
     assert [r["subtitle"] for r in client.get("/api/reminders").json()] == ["Za 10 dni, 30.10.2027"]
     client.patch(f"/api/chores/{chore['id']}", json={"reminder_days": 7})
-    client.today["value"] = date(2027, 10, 23)
+    client.today.value = date(2027, 10, 23)
     rem = client.get("/api/reminders").json()
     assert [(r["kind"], r["subtitle"], r["color"]) for r in rem] == [("chore", "Za 7 dni, 30.10.2027", "#8d6e63")]
 
@@ -310,30 +289,27 @@ def test_chore_reminders(client):
     assert len(client.get("/api/reminders").json()) == 1
 
     # W dniu terminu jest już czerwony alert, nie przypomnienie.
-    client.today["value"] = date(2027, 10, 29)
+    client.today.value = date(2027, 10, 29)
     assert client.get("/api/reminders").json() == []
     assert any(a["chore_id"] == chore["id"] for a in client.get("/api/alerts").json())
 
     r = client.patch(f"/api/chores/{chore['id']}", json={"reminder_days": None})
     assert r.json()["reminder_days"] is None
-    assert client.post("/api/reminders/xyz/1/dismiss").status_code == 404
+    assert client.post("/api/reminders/xyz/1/dismiss").status_code == 422
 
 
 def test_requires_login(client):
     client.post("/api/auth/logout")
     assert client.get("/api/health").status_code == 200
-    for url in ("/api/chores", "/api/shopping", "/api/events?start=2026-12-01&end=2026-12-31",
-                "/api/reminders", "/api/auth/me"):
+    for url in (
+        "/api/chores",
+        "/api/shopping",
+        "/api/events?start=2026-12-01&end=2026-12-31",
+        "/api/reminders",
+        "/api/auth/me",
+    ):
         assert client.get(url).status_code == 401, url
     assert client.post("/api/shopping", json={"name": "X"}).status_code == 401
-
-
-def login_as(client, username: str, password: str = "haslo123") -> TestClient:
-    """Zakłada konto (jako zalogowany admin) i zwraca nowego klienta zalogowanego na nie."""
-    assert client.post("/api/admin/users", json={"username": username, "password": password}).status_code == 201
-    other = TestClient(main.app)
-    assert other.post("/api/auth/login", json={"username": username, "password": password}).status_code == 200
-    return other
 
 
 def test_roles_and_admin_user_management(client):
@@ -349,7 +325,7 @@ def test_roles_and_admin_user_management(client):
     assert client.post("/api/admin/users", json={"username": "babcia", "password": "xxxxxx"}).status_code == 409
     assert client.post("/api/admin/users", json={"username": "X", "password": "abc"}).status_code == 422
 
-    b = TestClient(main.app)
+    b = TestClient(app)
     assert b.post("/api/auth/login", json={"username": "Babcia", "password": "babcia123"}).status_code == 200
     assert b.get("/api/admin/users").status_code == 403  # zwykły użytkownik
     assert client.post(f"/api/admin/users/{babcia}/password", json={"new_password": "noweHaslo"}).status_code == 204
@@ -378,24 +354,25 @@ def test_login_logout(client):
 
 
 def test_single_default_admin(client):
-    with TestSession() as db:
-        assert [(u.username, u.is_admin) for u in db.query(models.User)] == [("admin", True)]
+    with SessionLocal() as db:
+        assert [(u.username, u.is_admin) for u in db.scalars(select(models.User))] == [("admin", True)]
 
 
-def test_rename(client):
+def test_rename(client, login_as):
     r = client.patch("/api/auth/me", json={"username": " Kamil "})
     assert r.status_code == 200 and r.json()["username"] == "Kamil"
     assert client.patch("/api/auth/me", json={"username": "  "}).status_code == 422
-    login_as(client, "Martyna")
+    login_as("Martyna")
     assert client.patch("/api/auth/me", json={"username": "martyna"}).status_code == 409
-    assert client.patch("/api/auth/me", json={"username": "KAMIL"}).status_code == 200  # własna nazwa, inna wielkość liter
+    # Własna nazwa w innej wielkości liter jest w porządku.
+    assert client.patch("/api/auth/me", json={"username": "KAMIL"}).status_code == 200
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"username": "admin", "password": "admin"}).status_code == 401
     assert client.post("/api/auth/login", json={"username": "kamil", "password": "admin"}).status_code == 200
 
 
 def test_change_password(client):
-    other = TestClient(main.app)  # druga przeglądarka tego samego użytkownika
+    other = TestClient(app)  # druga przeglądarka tego samego użytkownika
     other.post("/api/auth/login", json={"username": "admin", "password": "admin"})
     assert other.get("/api/auth/me").status_code == 200
 
@@ -413,11 +390,12 @@ def test_change_password(client):
     assert client.post("/api/auth/login", json={"username": "admin", "password": "noweHaslo1"}).status_code == 200
 
 
-def test_reminders_per_user_chores_shared(client):
-    client.today["value"] = date(2026, 12, 22)
-    ev = client.post("/api/events", json={"title": "Wigilia", "person": "razem",
-                                          "start_date": "2026-12-24", "reminder_days": 3}).json()
-    martyna = login_as(client, "Martyna")
+def test_reminders_per_user_chores_shared(client, login_as):
+    client.today.value = date(2026, 12, 22)
+    ev = client.post(
+        "/api/events", json={"title": "Wigilia", "person": "razem", "start_date": "2026-12-24", "reminder_days": 3}
+    ).json()
+    martyna = login_as("Martyna")
 
     # Admin klika OK — Martyna nadal widzi przypomnienie.
     client.post(f"/api/reminders/event/{ev['id']}/dismiss")
@@ -425,7 +403,7 @@ def test_reminders_per_user_chores_shared(client):
     assert [r["title"] for r in martyna.get("/api/reminders").json()] == ["Wigilia"]
 
     # Czynność: „Wykonano” u jednego znika u obojga.
-    client.today["value"] = date(2026, 12, 11)
+    client.today.value = date(2026, 12, 11)
     chore_id = client.get("/api/alerts").json()[0]["chore_id"]
     martyna.post(f"/api/chores/{chore_id}/done")
     assert chore_id not in [a["chore_id"] for a in client.get("/api/alerts").json()]
@@ -433,27 +411,52 @@ def test_reminders_per_user_chores_shared(client):
 
 def _fake_open_meteo(url, params):
     if "geocoding" in url:
-        return {"results": [{"name": "Kraków", "latitude": 50.06, "longitude": 19.94,
-                             "admin1": "Małopolskie", "country": "Polska"}]}
-    hours = [f"2026-12-22T{h:02d}:00" for h in range(24)] + [f"2026-12-23T{h:02d}:00" for h in range(24)] \
+        return {
+            "results": [
+                {"name": "Kraków", "latitude": 50.06, "longitude": 19.94, "admin1": "Małopolskie", "country": "Polska"}
+            ]
+        }
+    hours = (
+        [f"2026-12-22T{h:02d}:00" for h in range(24)]
+        + [f"2026-12-23T{h:02d}:00" for h in range(24)]
         + [f"2026-12-24T{h:02d}:00" for h in range(24)]
+    )
     n = len(hours)
     days = [f"2026-12-{d}" for d in range(22, 30)]
     return {
-        "current": {"time": "2026-12-22T14:15", "temperature_2m": 2.5, "apparent_temperature": -1.0,
-                    "relative_humidity_2m": 80, "wind_speed_10m": 12.0, "precipitation": 0.0,
-                    "weather_code": 3, "is_day": 1},
-        "hourly": {"time": hours, "temperature_2m": [1.0] * n, "precipitation_probability": [20] * n,
-                   "precipitation": [0.1] * n, "weather_code": [61] * n, "is_day": [1] * n},
-        "daily": {"time": days, "weather_code": [3] * 8, "temperature_2m_max": [4.0] * 8,
-                  "temperature_2m_min": [-2.0] * 8, "precipitation_sum": [1.2] * 8,
-                  "precipitation_probability_max": [60] * 8, "sunrise": ["2026-12-22T07:30"] * 8,
-                  "sunset": ["2026-12-22T15:40"] * 8},
+        "current": {
+            "time": "2026-12-22T14:15",
+            "temperature_2m": 2.5,
+            "apparent_temperature": -1.0,
+            "relative_humidity_2m": 80,
+            "wind_speed_10m": 12.0,
+            "precipitation": 0.0,
+            "weather_code": 3,
+            "is_day": 1,
+        },
+        "hourly": {
+            "time": hours,
+            "temperature_2m": [1.0] * n,
+            "precipitation_probability": [20] * n,
+            "precipitation": [0.1] * n,
+            "weather_code": [61] * n,
+            "is_day": [1] * n,
+        },
+        "daily": {
+            "time": days,
+            "weather_code": [3] * 8,
+            "temperature_2m_max": [4.0] * 8,
+            "temperature_2m_min": [-2.0] * 8,
+            "precipitation_sum": [1.2] * 8,
+            "precipitation_probability_max": [60] * 8,
+            "sunrise": ["2026-12-22T07:30"] * 8,
+            "sunset": ["2026-12-22T15:40"] * 8,
+        },
     }
 
 
-def test_weather(client, monkeypatch):
-    from app import weather
+def test_weather(client, monkeypatch, login_as):
+    from app.services import weather
 
     calls = []
     monkeypatch.setattr(weather, "fetch_json", lambda url, p: calls.append(url) or _fake_open_meteo(url, p))
@@ -474,13 +477,13 @@ def test_weather(client, monkeypatch):
     assert sum("forecast" in u for u in calls) == 1
 
     # Lokalizację ustawia tylko administrator.
-    m = login_as(client, "Martyna")
+    m = login_as("Martyna")
     assert m.put("/api/weather/location", json=found[0]).status_code == 403
     assert m.get("/api/weather").status_code == 200
 
 
 def test_weather_upstream_error(client, monkeypatch):
-    from app import weather
+    from app.services import weather
 
     def boom(url, params):
         raise OSError("offline")
@@ -493,7 +496,7 @@ def test_weather_upstream_error(client, monkeypatch):
 
 
 def test_live_requires_login():
-    anon = TestClient(main.app)
+    anon = TestClient(app)
     assert anon.get("/api/live").status_code == 401
 
 
@@ -527,7 +530,7 @@ def test_live_stream_events():
     async def run():
         b = live.broadcaster
         queue = b.subscribe()
-        stream = live._stream(FakeRequest(), queue)
+        stream = live.event_stream(FakeRequest(), queue)
         assert "event: hello" in await anext(stream)
         b.publish()
         b.publish()  # dwie szybkie zmiany = jedno zdarzenie
@@ -539,12 +542,31 @@ def test_live_stream_events():
     asyncio.run(run())
 
 
+def test_live_streams_closed_at_server_shutdown():
+    import asyncio
+
+    from uvicorn.server import Server
+
+    from app import live
+
+    async def run():
+        queue = live.broadcaster.subscribe()
+        assert Server.shutdown.closes_live_streams
+        live.close_streams_on_shutdown()  # ponowne wywołanie nie owija drugi raz
+        assert not hasattr(Server.shutdown.__wrapped__, "closes_live_streams")
+        live.broadcaster.close_all()
+        assert queue.get_nowait() is None
+        live.broadcaster.unsubscribe(queue)
+
+    asyncio.run(run())
+
+
 def test_done_again_before_due_moves_date(client):
     # Łazienka co 2 tygodnie, ale sprzątana częściej: każde „Wykonano” przesuwa termin.
     chore = client.post("/api/chores", json={"name": "Łazienka", "interval": "biweekly"}).json()
-    client.today["value"] = date(2026, 12, 21)
+    client.today.value = date(2026, 12, 21)
     assert client.post(f"/api/chores/{chore['id']}/done").json()["due_date"] == "2027-01-04"
-    client.today["value"] = date(2026, 12, 22)
+    client.today.value = date(2026, 12, 22)
     out = client.post(f"/api/chores/{chore['id']}/done").json()
     assert out["last_done"] == "2026-12-22" and out["due_date"] == "2027-01-05"
     # Drugie kliknięcie tego samego dnia nic nie dubluje, a cofnięcie wraca do wczoraj.
@@ -553,13 +575,10 @@ def test_done_again_before_due_moves_date(client):
 
 
 def test_notifications_schedule(client):
-    from datetime import datetime
+    from app.config import settings
 
-    from app.main import TIMEZONE, get_now
-
-    now = {"value": datetime(2026, 12, 1, 12, 0, tzinfo=TIMEZONE)}
-    main.app.dependency_overrides[get_now] = lambda: now["value"]
-    client.today["value"] = date(2026, 12, 1)
+    client.today.value = date(2026, 12, 1)
+    client.today.now = datetime(2026, 12, 1, 12, 0, tzinfo=settings.timezone)
     for c in client.get("/api/chores").json():
         client.delete(f"/api/chores/{c['id']}")
 
@@ -569,8 +588,13 @@ def test_notifications_schedule(client):
     ).json()
     client.post(
         "/api/events",
-        json={"title": "Dentysta", "person": "kamil", "start_date": "2026-12-10",
-              "start_time": "15:30", "reminder_days": 3},
+        json={
+            "title": "Dentysta",
+            "person": "kamil",
+            "start_date": "2026-12-10",
+            "start_time": "15:30",
+            "reminder_days": 3,
+        },
     )
     plan = client.get("/api/notifications").json()
     assert [(n["title"], n["at"][:16]) for n in plan] == [
@@ -582,8 +606,8 @@ def test_notifications_schedule(client):
     assert plan[2]["body"] == "Termin: dziś"
 
     # Po terminie: najbliższa 9:00 (dziś już minęła → jutro), przypomnienie znika.
-    now["value"] = datetime(2026, 12, 21, 10, 0, tzinfo=TIMEZONE)
-    client.today["value"] = date(2026, 12, 21)
+    client.today.now = datetime(2026, 12, 21, 10, 0, tzinfo=settings.timezone)
+    client.today.value = date(2026, 12, 21)
     plan = client.get("/api/notifications").json()
     assert [(n["title"], n["at"][:16]) for n in plan] == [("Wykonaj szczepienie", "2026-12-22T09:00")]
 
@@ -592,7 +616,7 @@ def test_notifications_schedule(client):
     assert client.get("/api/notifications").json() == []
 
 
-def test_admin_product_base(client):
+def test_admin_product_base(client, login_as):
     products = client.get("/api/admin/products").json()
     assert len(products) == sum(map(len, PRODUCTS.values()))
     keys = [p["name"].lower() for p in products]
@@ -617,7 +641,7 @@ def test_admin_product_base(client):
     assert client.patch("/api/admin/products/999999", json={"name": "Y"}).status_code == 404
 
     # Zwykły użytkownik nie ma dostępu.
-    b = login_as(client, "Babcia")
+    b = login_as("Babcia")
     assert b.get("/api/admin/products").status_code == 403
     assert b.post("/api/admin/products", json={"name": "Z"}).status_code == 403
 
@@ -633,15 +657,22 @@ def test_recipes(client):
     assert not seeded["Naleśniki"]["has_image"]
     assert seeded["Ciasto na pizzę (cienkie)"]["category"] == "ciasta"
 
-    with TestSession() as db:
+    with SessionLocal() as db:
         seed(db)
     assert len(client.get("/api/recipes").json()) == 2  # ponowny start niczego nie dubluje
 
     png = "data:image/png;base64," + base64.b64encode(b"\x89PNG fake").decode()
-    r = client.post("/api/recipes", json={
-        "title": " Żurek ", "category": "zupy", "servings": " ",
-        "ingredients": ["1 l zakwasu", "  ", "kiełbasa"], "steps": ["Gotuj", ""], "image": png,
-    })
+    r = client.post(
+        "/api/recipes",
+        json={
+            "title": " Żurek ",
+            "category": "zupy",
+            "servings": " ",
+            "ingredients": ["1 l zakwasu", "  ", "kiełbasa"],
+            "steps": ["Gotuj", ""],
+            "image": png,
+        },
+    )
     assert r.status_code == 201
     rec = r.json()
     assert rec["title"] == "Żurek" and rec["servings"] is None
@@ -667,11 +698,12 @@ def test_one_time_chores(client):
     from datetime import timedelta
 
     assert client.get("/api/intervals").json()[0] == {"key": "once", "label": "jednorazowa"}
-    today = client.today["value"]
+    today = client.today.value
 
     # Bez terminu: brak alertu, przypomnienia, powiadomienia i wpisu w kalendarzu.
-    r = client.post("/api/chores", json={"name": "Wymienić żarówkę", "interval": "once",
-                                         "in_calendar": True, "reminder_days": 3})
+    r = client.post(
+        "/api/chores", json={"name": "Wymienić żarówkę", "interval": "once", "in_calendar": True, "reminder_days": 3}
+    )
     assert r.status_code == 201
     loose = r.json()
     assert loose["interval_label"] == "jednorazowa" and loose["due_date"] is None and not loose["overdue"]
@@ -684,11 +716,12 @@ def test_one_time_chores(client):
 
     # Z terminem: działa jak termin ręczny (przypomnienie, potem czerwony alert).
     due = today + timedelta(days=2)
-    dated = client.post("/api/chores", json={"name": "Odebrać paczkę", "interval": "once",
-                                             "due_date": str(due), "reminder_days": 3}).json()
+    dated = client.post(
+        "/api/chores", json={"name": "Odebrać paczkę", "interval": "once", "due_date": str(due), "reminder_days": 3}
+    ).json()
     assert dated["due_date"] == str(due)
     assert [r["title"] for r in client.get("/api/reminders").json()] == ["Odebrać paczkę"]
-    client.today["value"] = due
+    client.today.value = due
     assert [a["title"] for a in client.get("/api/alerts").json()] == ["Wykonaj odebrać paczkę"]
 
     # Wykonanie usuwa czynność jednorazową; cykliczne zostają.
@@ -714,9 +747,15 @@ def test_recipe_categories_crud(client):
 
     r = client.post("/api/recipe-categories", json={"label": " Sałatki i dania z łososia ", "emoji": "🥗"})
     assert r.status_code == 201
-    assert r.json() == {"key": "salatki_i_dania_z_lososia", "label": "Sałatki i dania z łososia", "emoji": "🥗", "recipes": 0}
+    assert r.json() == {
+        "key": "salatki_i_dania_z_lososia",
+        "label": "Sałatki i dania z łososia",
+        "emoji": "🥗",
+        "recipes": 0,
+    }
     key = r.json()["key"]
-    assert client.post("/api/recipe-categories", json={"label": "SAŁATKI I DANIA Z ŁOSOSIA", "emoji": "x"}).status_code == 409
+    duplicate = {"label": "SAŁATKI I DANIA Z ŁOSOSIA", "emoji": "x"}
+    assert client.post("/api/recipe-categories", json=duplicate).status_code == 409
     assert client.post("/api/recipe-categories", json={"label": "  ", "emoji": "x"}).status_code == 422
     assert client.post("/api/recipe-categories", json={"label": "X"}).status_code == 422  # emoji wymagane
     assert [c["key"] for c in client.get("/api/recipe-categories").json()][-1] == key  # na końcu listy

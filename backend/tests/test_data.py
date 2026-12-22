@@ -1,6 +1,6 @@
 """Spójność danych w app/data/*.json (kategorie, produkty, przepisy, czynności, osoby)."""
 
-from app.constants import ICONS_DIR, REMINDER_DAYS
+from app.constants import ICONS_DIR
 from app.constants import load_json as load
 
 

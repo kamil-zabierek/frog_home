@@ -24,7 +24,7 @@ Na telefonach i tablecie otwórz `http://<IP-komputera>:8080` (w sieci domowej).
 
 ## Logowanie i użytkownicy
 
-Na pustej bazie powstaje konto administratora: login `admin`, hasło `admin`. Każdy zmienia swoją nazwę i hasło w menu 👤 (*Zmień nazwę* / *Zmień hasło*).
+Na pustej bazie powstaje konto administratora: login `admin`, hasło `admin` (inne hasło startowe: zmienna `INITIAL_ADMIN_PASSWORD`). Każdy zmienia swoją nazwę i hasło w menu 👤 (*Zmień nazwę* / *Zmień hasło*).
 Administrator (⚙️ w nagłówku) zakłada i usuwa konta, ustawia hasła, nadaje rolę administratora, zarządza bazą produktów i lokalizacją pogody.
 
 ## Dane startowe
@@ -42,7 +42,7 @@ Słowniki i dane początkowe są w plikach JSON w `backend/app/data/` (nic nie j
 | `calendar_people.json` | osoby kalendarza, kolory, domyślna (`"default": true`) |
 | `reminder_options.json` | opcje przypomnień (ile dni przed terminem) |
 
-Przy starcie każda **pusta** tabela (konto, produkty, kategorie przepisów, przepisy) dostaje dane z JSON; tabel z danymi nie rusza. Migracji nie ma: po zmianie modeli bazę stawia się od zera (`make backup`, `docker compose down -v`, `make up`).
+Przy starcie każda **pusta** tabela (konto, produkty, kategorie przepisów, przepisy) dostaje dane z JSON; tabel z danymi nie rusza. Schemat bazy tworzą migracje Alembic (`backend/app/migrations/`), uruchamiane automatycznie przy starcie. Po zmianie modeli dodaj migrację w katalogu `backend/`: `alembic revision --autogenerate -m "opis"` (test `test_migrations_match_models` pilnuje, żeby jej nie zabrakło).
 
 ## Funkcje
 

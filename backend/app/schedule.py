@@ -1,17 +1,17 @@
-"""Pure date logic for chores: when a chore is due and what the alert says."""
+"""Czysta logika dat czynności: kiedy wypada termin i co mówi alert."""
 
 import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .constants import DEADLINE_INTERVALS, ONCE_INTERVAL, PERIODIC_INTERVALS
+from .constants import Interval
 
 
-@dataclass
+@dataclass(frozen=True)
 class ChoreStatus:
-    done: bool  # done for the current period
-    due_date: date | None  # when it is (or was) due next; None = jednorazowa bez terminu
-    overdue: bool  # show the red alert
+    done: bool  # wykonana w bieżącym okresie
+    due_date: date | None  # najbliższy (lub miniony) termin; None = jednorazowa bez terminu
+    overdue: bool  # pokazać czerwony alert
     alert_title: str
     alert_subtitle: str
 
@@ -22,6 +22,10 @@ def add_months(d: date, months: int) -> date:
     month = month_index % 12 + 1
     day = min(d.day, calendar.monthrange(year, month)[1])
     return date(year, month, day)
+
+
+def format_date(d: date) -> str:
+    return f"{d.day}.{d.month:02d}.{d.year}"
 
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
@@ -53,20 +57,13 @@ def alert_title(name: str) -> str:
 
 def chore_status(
     name: str,
-    interval: str,
+    interval: Interval,
     last_done: date | None,
     created_on: date,
     today: date,
     due_override: date | None = None,
 ) -> ChoreStatus:
     title = alert_title(name)
-
-    if interval not in PERIODIC_INTERVALS and interval not in DEADLINE_INTERVALS and interval != ONCE_INTERVAL:
-        raise ValueError(f"Unknown interval: {interval}")
-
-    if interval == ONCE_INTERVAL and due_override is None:
-        # Jednorazowa bez terminu: nigdy nie jest „po terminie”, czeka na wykonanie.
-        return ChoreStatus(done=False, due_date=None, overdue=False, alert_title=title, alert_subtitle="Bez terminu")
 
     if due_override is not None:
         # Termin podany ręcznie ma pierwszeństwo przed interwałem (do najbliższego wykonania).
@@ -76,39 +73,36 @@ def chore_status(
             due_date=due_override,
             overdue=overdue,
             alert_title=title,
-            alert_subtitle=f"Termin: {due_override.day}.{due_override.month:02d}.{due_override.year}",
+            alert_subtitle=f"Termin: {format_date(due_override)}",
         )
 
-    if interval in PERIODIC_INTERVALS:
-        _, weeks, months = PERIODIC_INTERVALS[interval]
-        baseline = last_done or created_on
-        due = baseline + timedelta(weeks=weeks) if weeks else add_months(baseline, months)
-        overdue = today >= due
-        since = "od ostatniej czynności" if last_done else "od dodania czynności"
-        subtitle = f"{elapsed_phrase(weeks, months)} {since}".capitalize()
-        return ChoreStatus(
-            done=last_done is not None and not overdue,
-            due_date=due,
-            overdue=overdue,
-            alert_title=title,
-            alert_subtitle=subtitle,
-        )
+    if interval.is_once:
+        # Jednorazowa bez terminu: nigdy nie jest „po terminie”, czeka na wykonanie.
+        return ChoreStatus(done=False, due_date=None, overdue=False, alert_title=title, alert_subtitle="Bez terminu")
 
-    if interval in DEADLINE_INTERVALS:
-        _, day = DEADLINE_INTERVALS[interval]
+    if interval.is_deadline:
+        day = interval.by_day_of_month
         month_start = today.replace(day=1)
         deadline = today.replace(day=day)
         done = last_done is not None and last_done >= month_start
-        # Not ticked this month and the deadline has passed → alert, even for a chore added
-        # after the deadline (the user knows whether this month's payment was made).
-        overdue = not done and today > deadline
-        due = add_months(deadline, 1) if done else deadline
+        # Nieodznaczona w tym miesiącu po terminie → alert, także gdy czynność dodano po terminie
+        # (użytkownik wie, czy płatność w tym miesiącu poszła).
         return ChoreStatus(
             done=done,
-            due_date=due,
-            overdue=overdue,
+            due_date=add_months(deadline, 1) if done else deadline,
+            overdue=not done and today > deadline,
             alert_title=title,
             alert_subtitle=f"Minął {day}. dzień miesiąca",
         )
 
-    raise ValueError(f"Unknown interval: {interval}")
+    baseline = last_done or created_on
+    due = baseline + timedelta(weeks=interval.weeks) if interval.weeks else add_months(baseline, interval.months)
+    overdue = today >= due
+    since = "od ostatniej czynności" if last_done else "od dodania czynności"
+    return ChoreStatus(
+        done=last_done is not None and not overdue,
+        due_date=due,
+        overdue=overdue,
+        alert_title=title,
+        alert_subtitle=f"{elapsed_phrase(interval.weeks, interval.months)} {since}".capitalize(),
+    )
