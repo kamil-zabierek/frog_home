@@ -22,6 +22,7 @@ export function useMe() {
 export const useIntervals = () => useApiQuery("/intervals", STATIC);
 export const usePeople = () => useApiQuery("/calendar/people", STATIC);
 export const useReminderOptions = () => useApiQuery("/reminder-options", STATIC);
+export const useRecurrences = () => useApiQuery("/calendar/recurrences", STATIC);
 
 // ---------- Dane ----------
 
@@ -34,6 +35,10 @@ export const useReminders = () => useApiQuery("/reminders");
 export const useRecipes = () => useApiQuery("/recipes");
 export const useRecipeCategories = () => useApiQuery("/recipe-categories");
 export const useWeather = () => useApiQuery("/weather");
+/** Wszystkie wydarzenia, każde raz (cykliczne z najbliższym wystąpieniem). */
+export const useEventList = () => useApiQuery("/events/list");
+/** Święta i imieniny w danym dniu ("RRRR-MM-DD"). */
+export const useDayInfo = (day) => useApiQuery(`/day-info?day=${day}`);
 export const useAdminUsers = () => useApiQuery("/admin/users");
 export const useAdminProducts = () => useApiQuery("/admin/products");
 

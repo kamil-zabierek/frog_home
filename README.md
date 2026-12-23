@@ -40,16 +40,19 @@ Słowniki i dane początkowe są w plikach JSON w `backend/app/data/` (nic nie j
 | `products.json` | podpowiedzi produktów wg kategorii |
 | `recipe_categories.json` | kategorie przepisów z emoji (stan początkowy, dalej edytowane w aplikacji) |
 | `recipes.json` | przepisy startowe |
-| `chore_intervals.json` | interwały czynności |
+| `chore_intervals.json` | interwały czynności (okresowe służą też do powtarzania wydarzeń w kalendarzu) |
 | `calendar_people.json` | osoby kalendarza, kolory, domyślna (`"default": true`) |
 | `reminder_options.json` | opcje przypomnień (ile dni przed terminem) |
+| `holidays.json` | święta państwowe: stała data `MM-DD` albo przesunięcie względem Wielkanocy (`easter`), opcjonalnie od roku (`since`) |
+| `name_days.json` | imieniny na każdy dzień: najpopularniejsze (`main`) i pozostałe (`other`); źródło: polska Wikipedia, moduł *Kalendarium/imieniny* (CC BY-SA) |
 
 Przy starcie każda **pusta** tabela (konto, produkty, kategorie przepisów, przepisy) dostaje dane z JSON; tabel z danymi nie rusza. Schemat bazy tworzą migracje Alembic (`backend/app/migrations/`), uruchamiane automatycznie przy starcie. Po zmianie modeli dodaj migrację w katalogu `backend/`: `alembic revision --autogenerate -m "opis"` (test `test_migrations_match_models` pilnuje, żeby jej nie zabrakło).
 
 ## Funkcje
 
+- **Dziś** (ekran startowy) – data i zegar, święto państwowe, imieniny, wschód i zachód słońca, pogoda na dziś, dzisiejsze wydarzenia i czynności (z odhaczaniem).
 - **Pogoda** – bieżąca, 24 h, 7 dni i opady (Open-Meteo); lokalizacja ustawiana w zakładce. Tylko w przeglądarce.
-- **Kalendarz** – rok / miesiąc / tydzień, wydarzenia z osobą (kolor), godzinami i przypomnieniem; terminy czynności „w kalendarzu”.
+- **Kalendarz** – rok / miesiąc / tydzień / lista, wydarzenia z osobą (kolor), godzinami i przypomnieniem; wydarzenia cykliczne (co tydzień … co roku, opcjonalnie do daty — edycja dotyczy całej serii); lista wydarzeń wg daty z filtrem kategorii (legenda), cykliczności i minionych; terminy czynności „w kalendarzu”.
 - **Zakupy** – produkt + kategoria z ikoną, podpowiedzi z bazy produktów, odhaczanie, własna kolejność kategorii.
 - **Przepisy** – zdjęcie (bez zdjęcia: emoji kategorii), składniki i kroki; kategorie dodaje się i edytuje przyciskiem *Kategorie*.
 - **Czynności** – interwały okresowe, „do N. dnia miesiąca” i jednorazowe; osoba, przypomnienie, termin ręczny, cofanie wykonania.

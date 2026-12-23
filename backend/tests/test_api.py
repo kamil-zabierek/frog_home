@@ -117,7 +117,7 @@ def test_alert_and_done_flow(client):
 
 def test_calendar_people(client):
     people = client.get("/api/calendar/people").json()
-    assert [p["label"] for p in people] == ["Kamil", "Martyna", "Dzieci", "Hesia", "Razem"]
+    assert [p["label"] for p in people] == ["Kamil", "Martyna", "Dzieci", "Hesia", "Auto", "Razem"]
     assert all(p["color"].startswith("#") for p in people)
 
 
@@ -652,16 +652,17 @@ def test_recipes(client):
     import base64
 
     cats = [c["key"] for c in client.get("/api/recipe-categories").json()]
-    assert cats == ["zupy", "ciasta", "zapiekanki"]
+    assert cats == ["zupy", "ciasta", "zapiekanki", "salatki"]
     seeded = {r["title"]: r for r in client.get("/api/recipes").json()}
-    assert set(seeded) == {"Ciasto na pizzę (cienkie)", "Naleśniki"}
+    assert set(seeded) == {"Ciasto na pizzę (cienkie)", "Naleśniki", "Sałatka jarzynowa"}
+    assert seeded["Sałatka jarzynowa"]["category"] == "salatki"
     assert seeded["Naleśniki"]["category"] == "ciasta" and len(seeded["Naleśniki"]["steps"]) == 5
     assert not seeded["Naleśniki"]["has_image"]
     assert seeded["Ciasto na pizzę (cienkie)"]["category"] == "ciasta"
 
     with SessionLocal() as db:
         seed(db)
-    assert len(client.get("/api/recipes").json()) == 2  # ponowny start niczego nie dubluje
+    assert len(client.get("/api/recipes").json()) == 3  # ponowny start niczego nie dubluje
 
     png = "data:image/png;base64," + base64.b64encode(b"\x89PNG fake").decode()
     r = client.post(
@@ -768,8 +769,8 @@ def test_recipe_categories_crud(client):
     assert client.post("/api/recipes", json={**recipe, "category": "nie_ma"}).status_code == 422
 
     # Edycja nazwy i emoji nie zmienia klucza zapisanego w przepisach.
-    r = client.patch(f"/api/recipe-categories/{key}", json={"label": "Sałatki", "emoji": "🥬"})
-    assert r.json() == {"key": key, "label": "Sałatki", "emoji": "🥬", "recipes": 1}
+    r = client.patch(f"/api/recipe-categories/{key}", json={"label": "Sałatki z łososiem", "emoji": "🥬"})
+    assert r.json() == {"key": key, "label": "Sałatki z łososiem", "emoji": "🥬", "recipes": 1}
     assert client.patch(f"/api/recipe-categories/{key}", json={"label": "zupy"}).status_code == 409
     assert client.patch("/api/recipe-categories/nie_ma", json={"label": "Y"}).status_code == 404
 
@@ -790,3 +791,122 @@ def test_reminder_options_and_icons(client):
 def test_default_category_from_json(client):
     default = next(c["key"] for c in load_json("shopping_categories.json") if c.get("default"))
     assert client.post("/api/shopping", json={"name": "Coś"}).json()["category"] == default
+
+
+def test_recurring_events(client):
+    base = {"title": "Basen", "person": "dzieci", "start_date": "2027-01-29", "start_time": "17:00"}
+    assert client.post("/api/events", json={**base, "recurrence": "once"}).status_code == 422
+    assert client.post("/api/events", json={**base, "recurrence": "by_day_5"}).status_code == 422
+    bad_until = {**base, "recurrence": "weekly", "repeat_until": "2027-01-01"}
+    assert client.post("/api/events", json=bad_until).status_code == 422
+    assert [o["key"] for o in client.get("/api/calendar/recurrences").json()] == [
+        "weekly",
+        "biweekly",
+        "monthly",
+        "bimonthly",
+        "quarterly",
+        "yearly",
+    ]
+
+    weekly = client.post("/api/events", json={**base, "recurrence": "weekly", "repeat_until": "2027-02-19"}).json()
+    assert weekly["recurrence_label"] == "co tydzień"
+    # Kilkudniowe, co miesiąc od 31. — dzień nie „ucieka” po krótszym miesiącu.
+    client.post(
+        "/api/events",
+        json={
+            "title": "Wyjazd",
+            "person": "razem",
+            "start_date": "2027-01-31",
+            "end_date": "2027-02-01",
+            "recurrence": "monthly",
+        },
+    )
+
+    def occ(start, end):
+        return [(e["title"], e["start_date"]) for e in client.get(f"/api/events?start={start}&end={end}").json()]
+
+    assert occ("2027-02-01", "2027-03-31") == [
+        ("Wyjazd", "2027-01-31"),  # zahacza o 1.02
+        ("Basen", "2027-02-05"),
+        ("Basen", "2027-02-12"),
+        ("Basen", "2027-02-19"),  # repeat_until
+        ("Wyjazd", "2027-02-28"),
+        ("Wyjazd", "2027-03-31"),
+    ]
+    assert occ("2027-01-01", "2027-01-28") == []
+    one = client.get("/api/events?start=2027-02-12&end=2027-02-12").json()[0]
+    assert one["series_start"] == "2027-01-29" and one["start_date"] == "2027-02-12"
+
+    # Edycja serii: bez powtarzania zostaje jedno wydarzenie.
+    upd = {k: weekly[k] for k in ("title", "person", "start_date", "start_time")}
+    client.put(f"/api/events/{weekly['id']}", json=upd)
+    assert [t for t, _ in occ("2027-01-01", "2027-03-31")].count("Basen") == 1
+
+
+def test_event_list(client):
+    client.today.value = date(2027, 3, 10)
+    client.post("/api/events", json={"title": "Stare", "person": "kamil", "start_date": "2027-01-05"})
+    client.post("/api/events", json={"title": "Dentysta", "person": "martyna", "start_date": "2027-04-01"})
+    client.post(
+        "/api/events",
+        json={"title": "Urodziny", "person": "razem", "start_date": "2020-03-20", "recurrence": "yearly"},
+    )
+    client.post(
+        "/api/events",
+        json={
+            "title": "Kurs",
+            "person": "kamil",
+            "start_date": "2027-01-04",
+            "recurrence": "weekly",
+            "repeat_until": "2027-02-01",
+        },
+    )
+    rows = [(e["title"], e["start_date"], e["past"], e["recurrence"]) for e in client.get("/api/events/list").json()]
+    assert rows == [
+        ("Stare", "2027-01-05", True, None),
+        ("Kurs", "2027-02-01", True, "weekly"),  # seria skończona — ostatnie wystąpienie
+        ("Urodziny", "2027-03-20", False, "yearly"),
+        ("Dentysta", "2027-04-01", False, None),
+    ]
+
+
+def test_recurring_event_reminders(client):
+    client.today.value = date(2027, 5, 4)  # wtorek; wydarzenie w piątki
+    ev = client.post(
+        "/api/events",
+        json={
+            "title": "Śmieci",
+            "person": "razem",
+            "start_date": "2027-01-08",
+            "recurrence": "weekly",
+            "reminder_days": 1,
+        },
+    ).json()
+    assert client.get("/api/reminders").json() == []
+    client.today.value = date(2027, 5, 13)  # dzień przed piątkiem 14.05
+    assert [r["date"] for r in client.get("/api/reminders").json()] == ["2027-05-14"]
+    client.post(f"/api/reminders/event/{ev['id']}/dismiss")
+    assert client.get("/api/reminders").json() == []
+    client.today.value = date(2027, 5, 17)  # powiadomienie o kolejnym wystąpieniu: dzień przed, 9:00
+    plan = [n for n in client.get("/api/notifications").json() if n["title"] == "🔔 Śmieci"]
+    assert [n["at"][:16] for n in plan] == ["2027-05-20T09:00"]
+    client.today.value = date(2027, 5, 20)  # kolejne wystąpienie przypomina się znowu
+    assert [r["date"] for r in client.get("/api/reminders").json()] == ["2027-05-21"]
+
+
+def test_day_info(client):
+    client.today.value = date(2026, 12, 24)
+    info = client.get("/api/day-info").json()
+    assert info["date"] == "2026-12-24"
+    assert info["holidays"] == ["Wigilia Bożego Narodzenia"]
+    assert info["name_days"] == ["Adam", "Ewa", "Ewelina"]
+    assert "Grzegorz" in info["name_days_other"]
+
+    def holidays(day):
+        return client.get(f"/api/day-info?day={day}").json()["holidays"]
+
+    assert holidays("2027-03-29") == ["Poniedziałek Wielkanocny"]  # Wielkanoc 28.03.2027
+    assert holidays("2027-05-27") == ["Boże Ciało"]
+    assert holidays("2024-12-24") == []  # Wigilia wolna od 2025
+    assert holidays("2027-03-30") == []
+    assert client.get("/api/day-info?day=2028-02-29").json()["name_days"]

@@ -94,3 +94,31 @@ def test_backup_is_a_consistent_copy(client, tmp_path):
     with sqlite3.connect(copy) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert db.execute("SELECT name FROM shopping_items").fetchall() == [("Kopia",)]
+
+
+def test_migration_adds_salads_to_existing_database(tmp_path):
+    """Istniejąca baza (z kategoriami przepisów) dostaje Sałatki z przepisem; pusta — nie (zrobi to seed)."""
+    import sqlite3
+
+    from alembic import command
+    from sqlalchemy import create_engine
+
+    from app.migrate import alembic_config
+
+    for filled in (True, False):
+        path = tmp_path / f"db{filled}.db"
+        cfg = alembic_config()
+        cfg.attributes["engine"] = create_engine(f"sqlite:///{path}")
+        command.upgrade(cfg, "0001")
+        if filled:
+            with sqlite3.connect(path) as db:
+                db.execute(
+                    "INSERT INTO recipe_categories (key, label, label_key, emoji, position) "
+                    "VALUES ('zupy', 'Zupy', 'zupy', '🍲', 0)"
+                )
+        command.upgrade(cfg, "head")
+        cfg.attributes["engine"].dispose()
+        with sqlite3.connect(path) as db:
+            cats = [r[0] for r in db.execute("SELECT key FROM recipe_categories ORDER BY position")]
+            titles = [r[0] for r in db.execute("SELECT title FROM recipes")]
+        assert (cats, titles) == ((["zupy", "salatki"], ["Sałatka jarzynowa"]) if filled else ([], []))

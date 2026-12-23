@@ -4,6 +4,7 @@ export const VIEWS = [
   { key: "year", label: "Rok" },
   { key: "month", label: "Miesiąc" },
   { key: "week", label: "Tydzień" },
+  { key: "list", label: "Lista" },
 ];
 
 /** Pierwszy i ostatni dzień widoku. */
@@ -63,5 +64,34 @@ export function eventsByDay(events, [rangeStart, rangeEnd], hidden = []) {
   return byDay;
 }
 
-export const eventKey = (ev) => `${ev.kind}-${ev.id}`;
-export const eventTitle = (ev) => (ev.kind === "chore" ? `🧹 ${ev.title}` : ev.title);
+// Wystąpienia jednej serii cyklicznej mają to samo id — klucz obejmuje też datę.
+export const eventKey = (ev) => `${ev.kind}-${ev.id}-${ev.start_date}`;
+export const eventTitle = (ev) =>
+  ev.kind === "chore" ? `🧹 ${ev.title}` : ev.recurrence ? `🔁 ${ev.title}` : ev.title;
+
+/** Wydarzenie do edycji: cała seria, czyli daty pierwszego wystąpienia (nie klikniętego). */
+export const seriesOf = (ev) => ({
+  ...ev,
+  start_date: ev.series_start ?? ev.start_date,
+  end_date: ev.series_end ?? ev.end_date,
+});
+
+/** Filtr listy wydarzeń wg powtarzania. */
+export const REPEAT_FILTERS = [
+  { key: "all", label: "Wszystkie" },
+  { key: "recurring", label: "Cykliczne" },
+  { key: "single", label: "Jednorazowe" },
+];
+
+/**
+ * Lista wydarzeń po filtrach: ukryte kategorie (osoby), powtarzanie, minione.
+ * Kolejność z serwera (wg daty) zostaje.
+ */
+export function filterEventList(events, { hidden = [], repeat = "all", showPast = false } = {}) {
+  return events.filter(
+    (ev) =>
+      !hidden.includes(ev.person) &&
+      (repeat === "all" || (repeat === "recurring") === Boolean(ev.recurrence)) &&
+      (showPast || !ev.past),
+  );
+}

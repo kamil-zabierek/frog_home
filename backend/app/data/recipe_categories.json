@@ -13,5 +13,10 @@
     "key": "zapiekanki",
     "label": "Zapiekanki",
     "emoji": "🍕"
+  },
+  {
+    "key": "salatki",
+    "label": "Sałatki",
+    "emoji": "🥗"
   }
 ]

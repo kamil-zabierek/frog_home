@@ -10,7 +10,7 @@ from ..constants import NO_PERSON_COLOR, PERSON_COLORS
 from ..schedule import format_date
 from ..schemas.common import ItemKind
 from ..schemas.reminders import NotificationOut, ReminderOut
-from . import chores
+from . import chores, events
 
 NOTIFY_AT = time(9, 0)  # o tej godzinie przychodzą powiadomienia
 NOTIFY_HORIZON_DAYS = 60
@@ -47,22 +47,12 @@ def person_color(person: str | None) -> str:
     return PERSON_COLORS.get(person, NO_PERSON_COLOR)
 
 
-def _events_with_reminders(db: Session, since: date) -> list[models.CalendarEvent]:
-    return list(
-        db.scalars(
-            select(models.CalendarEvent).where(
-                models.CalendarEvent.reminder_days.is_not(None), models.CalendarEvent.start_date >= since
-            )
-        )
-    )
-
-
 def reminders(db: Session, user: models.User, today: date) -> list[ReminderOut]:
     """Przypomnienia od N dni przed terminem do dnia terminu (włącznie), bez zamkniętych przez użytkownika."""
     closed = dismissed(db, user)
     result: list[ReminderOut] = []
-    for ev in _events_with_reminders(db, today):
-        due = ev.start_date
+    # Wydarzenie cykliczne: przypomnienie o najbliższym wystąpieniu.
+    for ev, due in events.with_reminders(db, today):
         if (due - today).days <= ev.reminder_days and ("event", ev.id, due) not in closed:
             result.append(
                 ReminderOut(
@@ -135,8 +125,8 @@ def notifications(db: Session, user: models.User, now: datetime) -> list[Notific
         if chore.reminder_days and not st.overdue:
             remind("chore", NOTIFY_ID_CHORE_REMINDER, chore.id, chore.name, st.due_date, chore.reminder_days)
 
-    for ev in _events_with_reminders(db, today + timedelta(days=1)):
-        remind("event", NOTIFY_ID_EVENT_REMINDER, ev.id, ev.title, ev.start_date, ev.reminder_days, ev.start_time)
+    for ev, due in events.with_reminders(db, today + timedelta(days=1)):
+        remind("event", NOTIFY_ID_EVENT_REMINDER, ev.id, ev.title, due, ev.reminder_days, ev.start_time)
 
     result.sort(key=lambda n: n.at)
     return result

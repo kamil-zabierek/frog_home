@@ -10,6 +10,7 @@ from . import (
     recipes,
     reminders,
     shopping,
+    today,
     users,
     weather,
 )
@@ -25,5 +26,6 @@ ROUTERS = [
     recipe_categories.router,
     recipes.router,
     weather.router,
+    today.router,
     live.router,
 ]

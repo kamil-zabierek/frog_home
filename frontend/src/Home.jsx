@@ -6,11 +6,13 @@ import CalendarView from "./features/calendar/CalendarView.jsx";
 import Chores from "./features/chores/Chores.jsx";
 import Recipes from "./features/recipes/Recipes.jsx";
 import Shopping from "./features/shopping/Shopping.jsx";
+import Today from "./features/today/Today.jsx";
 import Weather from "./features/weather/Weather.jsx";
 import NativeNotifications from "./native/NativeNotifications.jsx";
 import { isNativeApp } from "./native/notifications.js";
 
 const ALL_TABS = [
+  { key: "dzis", label: "Dziś", icon: "🏠" },
   { key: "pogoda", label: "Pogoda", icon: "🌤️", webOnly: true },
   { key: "kalendarz", label: "Kalendarz", icon: "📅" },
   { key: "zakupy", label: "Zakupy", icon: "🛒" },
@@ -22,7 +24,7 @@ const TABS = ALL_TABS.filter((t) => !(isNativeApp && t.webOnly));
 
 function initialTab() {
   const hash = window.location.hash.slice(1);
-  return TABS.some((t) => t.key === hash) ? hash : "zakupy";
+  return TABS.some((t) => t.key === hash) ? hash : "dzis";
 }
 
 /** Wysokość przypiętej góry strony jako --top-h: kolejne przypięte elementy (np. pasek kalendarza) stają pod nią. */
@@ -67,6 +69,9 @@ export default function Home({ user }) {
         </header>
       </div>
       <main className="content">
+        {tab === "dzis" && (
+          <Today onOpenCalendar={() => setTab("kalendarz")} onOpenChores={() => setTab("czynnosci")} />
+        )}
         {tab === "zakupy" && <Shopping />}
         {tab === "czynnosci" && <Chores />}
         {tab === "przepisy" && <Recipes />}

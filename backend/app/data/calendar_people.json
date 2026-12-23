@@ -20,6 +20,11 @@
     "color": "#8d6e63"
   },
   {
+    "key": "auto",
+    "label": "Auto",
+    "color": "#000000"
+  },
+  {
     "key": "razem",
     "label": "Razem",
     "color": "#fbc02d",

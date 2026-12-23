@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api/client.js";
-import { useApiMutation } from "../../api/queries.js";
+import { useApiMutation, useRecurrences } from "../../api/queries.js";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Modal from "../../components/Modal.jsx";
 import ReminderSelect from "../../components/ReminderSelect.jsx";
@@ -18,6 +18,9 @@ export default function EventForm({ event, people, onClose }) {
   const [endTime, setEndTime] = useState(event.end_time ?? "");
   const [note, setNote] = useState(event.note ?? "");
   const [reminder, setReminder] = useState(event.reminder_days ?? null);
+  const [recurrence, setRecurrence] = useState(event.recurrence ?? "");
+  const [repeatUntil, setRepeatUntil] = useState(event.repeat_until ?? "");
+  const { data: recurrences = [] } = useRecurrences();
 
   const options = { inlineError: true, onSuccess: onClose };
   const save = useApiMutation(
@@ -45,11 +48,14 @@ export default function EventForm({ event, people, onClose }) {
       end_time: allDay || !endTime ? null : endTime,
       note: note.trim(),
       reminder_days: reminder,
+      recurrence: recurrence || null,
+      repeat_until: recurrence && repeatUntil ? repeatUntil : null,
     });
   }
 
   function confirmRemove() {
-    if (window.confirm(`Usunąć wydarzenie „${event.title}”?`)) remove.mutate();
+    const what = event.recurrence ? "wydarzenie cykliczne (wszystkie powtórzenia)" : "wydarzenie";
+    if (window.confirm(`Usunąć ${what} „${event.title}”?`)) remove.mutate();
   }
 
   return (
@@ -132,6 +138,33 @@ export default function EventForm({ event, people, onClose }) {
           </label>
         </div>
       )}
+
+      <div className="field-row">
+        <label className="field">
+          <span>Powtarzaj</span>
+          <select className="select" value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
+            <option value="">nie powtarzaj</option>
+            {recurrences.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {recurrence && (
+          <label className="field">
+            <span>Powtarzaj do (opcjonalnie)</span>
+            <input
+              type="date"
+              className="input"
+              value={repeatUntil}
+              min={startDate}
+              onChange={(e) => setRepeatUntil(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      {isEdit && event.recurrence && <p className="muted field-hint">Zmiany dotyczą wszystkich powtórzeń.</p>}
 
       <label className="field">
         <span>Przypomnienie</span>

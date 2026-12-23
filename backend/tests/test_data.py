@@ -51,3 +51,20 @@ def test_reminder_options():
     days = [o["days"] for o in load("reminder_options.json")]
     assert days == sorted(set(days)) and all(d > 0 for d in days)
     assert all(o["label"] for o in load("reminder_options.json"))
+
+
+def test_holidays():
+    for h in load("holidays.json"):
+        assert h["name"] and (("date" in h) != ("easter" in h)), h
+
+
+def test_name_days_every_day_of_leap_year():
+    from datetime import date, timedelta
+
+    days = load("name_days.json")
+    d = date(2028, 1, 1)
+    while d.year == 2028:
+        entry = days[f"{d.month:02d}-{d.day:02d}"]
+        assert entry["main"], d
+        d += timedelta(days=1)
+    assert len(days) == 366

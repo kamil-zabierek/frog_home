@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, PlainSerializer, StringConstraints
 
-from ..constants import CATEGORY_KEYS, INTERVALS, PERSON_KEYS, REMINDER_DAYS
+from ..constants import CATEGORY_KEYS, INTERVALS, PERSON_KEYS, RECURRENCES, REMINDER_DAYS
 
 
 def text(max_length: int, min_length: int = 1):
@@ -25,6 +25,7 @@ def _one_of(allowed: Collection, message: str):
 
 ShoppingCategory = Annotated[str, _one_of(CATEGORY_KEYS, "Nieznana kategoria: {}")]
 IntervalKey = Annotated[str, _one_of(INTERVALS, "Nieznany interwał: {}")]
+RecurrenceKey = Annotated[str, _one_of(RECURRENCES, "Nieznane powtarzanie: {}")]
 PersonKey = Annotated[str, _one_of(PERSON_KEYS, "Nieznana osoba: {}")]
 ReminderDays = Annotated[
     int, _one_of(REMINDER_DAYS, "Przypomnienie: " + ", ".join(map(str, sorted(REMINDER_DAYS))) + " dni przed")

@@ -13,7 +13,7 @@ from ..database import get_db, get_or_404
 from ..schemas.common import ItemKind
 from ..schemas.reminders import NotificationOut, ReminderOut
 from ..security import current_user
-from ..services import chores
+from ..services import chores, events
 from ..services import reminders as reminder_service
 
 router = APIRouter(prefix="/api", tags=["reminders"])
@@ -44,7 +44,9 @@ def dismiss_reminder(
 ):
     """Zamyka przypomnienie dla obecnego terminu — tylko dla tego użytkownika. Po zmianie terminu wraca."""
     if kind == "event":
-        due = get_or_404(db, models.CalendarEvent, item_id, "Nie znaleziono wydarzenia").start_date
+        event = get_or_404(db, models.CalendarEvent, item_id, "Nie znaleziono wydarzenia")
+        # Cykliczne: zamykamy przypomnienie o najbliższym wystąpieniu.
+        due = events.next_start(event, today) or event.start_date
         target = {"event_id": item_id}
     else:
         chore = get_or_404(db, models.Chore, item_id, "Nie znaleziono czynności")

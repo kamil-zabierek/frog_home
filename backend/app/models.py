@@ -117,6 +117,11 @@ class CalendarEvent(Base):
     note: Mapped[str] = mapped_column(String(1000), default="")
     # Przypomnienie N dni przed początkiem (wartości z reminder_options.json).
     reminder_days: Mapped[int | None]
+    # Powtarzanie: klucz interwału okresowego z chore_intervals.json (co tydzień, co miesiąc…);
+    # brak = jednorazowe. Daty start/end to pierwsze wystąpienie.
+    recurrence: Mapped[str | None] = mapped_column(String(40))
+    # Ostatni dzień, w którym może zacząć się kolejne wystąpienie (brak = bez końca).
+    repeat_until: Mapped[date | None]
 
 
 class User(Base):

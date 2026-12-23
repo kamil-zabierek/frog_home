@@ -16,7 +16,8 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    with engine.connect() as connection:
+    # Testy mogą podać własny silnik (inna baza niż aplikacji).
+    with context.config.attributes.get("engine", engine).connect() as connection:
         if connection.dialect.name == "sqlite":
             # Tryb batch SQLite przebudowuje tabele (kopia + DROP): z włączonymi kluczami obcymi
             # DROP skasowałby kaskadowo powiązane wiersze. Wyłączamy je na czas migracji.

@@ -5,7 +5,8 @@ import Segmented from "../../components/Segmented.jsx";
 import { monthTitle, startOfWeek, toIso, weekTitle } from "../../lib/dates.js";
 import { useStored } from "../../lib/useStored.js";
 import EventForm from "./EventForm.jsx";
-import { VIEWS, eventsByDay, shiftCursor, visibleRange } from "./events.js";
+import EventList from "./EventList.jsx";
+import { VIEWS, eventsByDay, seriesOf, shiftCursor, visibleRange } from "./events.js";
 import MonthView from "./MonthView.jsx";
 import WeekView from "./WeekView.jsx";
 import YearView from "./YearView.jsx";
@@ -25,8 +26,10 @@ export default function CalendarView({ onOpenChores }) {
   const byDay = eventsByDay(events, range, hidden);
   const personMap = Object.fromEntries(people.map((p) => [p.key, p]));
 
-  const title =
-    view === "year"
+  const isList = view === "list";
+  const title = isList
+    ? "Wydarzenia"
+    : view === "year"
       ? String(cursor.getFullYear())
       : view === "month"
         ? monthTitle(cursor)
@@ -44,7 +47,8 @@ export default function CalendarView({ onOpenChores }) {
     todayIso: toIso(new Date()),
     chipStyle: (ev) => ({ "--c": personMap[ev.person]?.color ?? NO_PERSON_COLOR }),
     // Termin czynności edytuje się w zakładce Czynności — tam przenosi kliknięcie.
-    onOpenEvent: (ev) => (ev.kind === "chore" ? onOpenChores() : setEditing(ev)),
+    // Wydarzenie cykliczne edytuje się całą serią.
+    onOpenEvent: (ev) => (ev.kind === "chore" ? onOpenChores() : setEditing(seriesOf(ev))),
     onOpenWeek: open("week"),
     onAdd: (iso) => setEditing({ start_date: iso }),
   };
@@ -70,33 +74,35 @@ export default function CalendarView({ onOpenChores }) {
         </div>
 
         <div className="cal-toolbar">
-          <div className="cal-nav">
-            <button
-              type="button"
-              className="btn nav-btn"
-              onClick={() => setCursor((c) => shiftCursor(view, c, -1))}
-              aria-label="Wstecz"
-            >
-              ‹
-            </button>
-            <button type="button" className="btn nav-btn" onClick={() => setCursor(new Date())}>
-              Dziś
-            </button>
-            <button
-              type="button"
-              className="btn nav-btn"
-              onClick={() => setCursor((c) => shiftCursor(view, c, 1))}
-              aria-label="Dalej"
-            >
-              ›
-            </button>
-          </div>
+          {!isList && (
+            <div className="cal-nav">
+              <button
+                type="button"
+                className="btn nav-btn"
+                onClick={() => setCursor((c) => shiftCursor(view, c, -1))}
+                aria-label="Wstecz"
+              >
+                ‹
+              </button>
+              <button type="button" className="btn nav-btn" onClick={() => setCursor(new Date())}>
+                Dziś
+              </button>
+              <button
+                type="button"
+                className="btn nav-btn"
+                onClick={() => setCursor((c) => shiftCursor(view, c, 1))}
+                aria-label="Dalej"
+              >
+                ›
+              </button>
+            </div>
+          )}
           <h2 className="cal-title">{title}</h2>
           <Segmented options={VIEWS} value={view} onChange={setView} />
           <button
             type="button"
             className="btn primary"
-            onClick={() => common.onAdd(toIso(view === "week" ? startOfWeek(cursor) : cursor))}
+            onClick={() => common.onAdd(toIso(isList ? new Date() : view === "week" ? startOfWeek(cursor) : cursor))}
           >
             + Dodaj
           </button>
@@ -108,6 +114,7 @@ export default function CalendarView({ onOpenChores }) {
       {view === "year" && <YearView {...common} onOpenMonth={open("month")} />}
       {view === "month" && <MonthView {...common} />}
       {view === "week" && <WeekView {...common} />}
+      {isList && <EventList {...common} hidden={hidden} />}
 
       {editing && <EventForm event={editing} people={people} onClose={() => setEditing(null)} />}
     </section>

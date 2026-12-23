@@ -42,5 +42,32 @@
       "Smaż, aż spód się zrumieni i ciasto zetnie, potem przewróć łopatką i usmaż drugą stronę.",
       "Powtarzaj, aż skończy się ciasto."
     ]
+  },
+  {
+    "title": "Sałatka jarzynowa",
+    "category": "salatki",
+    "servings": "6 porcji",
+    "source": "https://www.kwestiasmaku.com/kuchnia_polska/salatka_jarzynowa/przepis.html",
+    "ingredients": [
+      "3 ziemniaki",
+      "2 marchewki",
+      "1 pietruszka (korzeń)",
+      "4 jajka",
+      "3 ogórki kiszone",
+      "¼ cebuli",
+      "½ jabłka",
+      "1 mała puszka zielonego groszku",
+      "ok. 1 szklanka majonezu",
+      "1 łyżeczka musztardy",
+      "sól, świeżo mielony pieprz"
+    ],
+    "steps": [
+      "Umyte, nieobrane ziemniaki, marchewki i pietruszkę ugotuj w osolonej wodzie pod przykryciem do miękkości (ok. 40 minut).",
+      "Odcedź warzywa, ostudź, obierz ze skórki i pokrój w kostkę. Przełóż do dużej miski.",
+      "Jajka ugotuj na twardo (5–6 minut od zagotowania wody), pokrój w kostkę i dodaj do warzyw.",
+      "Obierz ogórki, cebulę i jabłko, pokrój w kostkę i dodaj do miski razem z odsączonym i osuszonym groszkiem.",
+      "Dopraw solą i pieprzem (po ok. ½ łyżeczki). Odłóż kilka łyżek majonezu, resztę wymieszaj z sałatką razem z musztardą.",
+      "Przełóż do salaterki, wierzch posmaruj odłożonym majonezem i udekoruj według uznania."
+    ]
   }
 ]

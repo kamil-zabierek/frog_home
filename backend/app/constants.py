@@ -58,6 +58,14 @@ def interval_options() -> list[dict[str, str]]:
     return [{"key": i.key, "label": i.label} for i in INTERVALS.values()]
 
 
+# Powtarzanie wydarzeń w kalendarzu: te same interwały okresowe co w czynnościach.
+RECURRENCES: dict[str, Interval] = {k: i for k, i in INTERVALS.items() if i.is_periodic}
+
+
+def recurrence_options() -> list[dict[str, str]]:
+    return [{"key": i.key, "label": i.label} for i in RECURRENCES.values()]
+
+
 # Kategorie kalendarza (osoby) — kolor używany w legendzie i na wydarzeniach.
 CALENDAR_PEOPLE: list[dict[str, str]] = load_json("calendar_people.json")
 PERSON_KEYS = frozenset(p["key"] for p in CALENDAR_PEOPLE)
@@ -68,3 +76,8 @@ NO_PERSON_COLOR = "#607d8b"
 # Przypomnienia: ile dni przed terminem pokazać pasek w kolorze kategorii.
 REMINDER_OPTIONS: list[dict] = load_json("reminder_options.json")
 REMINDER_DAYS = frozenset(o["days"] for o in REMINDER_OPTIONS)
+
+# Święta państwowe (dni wolne od pracy): stała data "MM-DD" albo przesunięcie względem Wielkanocy.
+HOLIDAYS: list[dict] = load_json("holidays.json")
+# Imieniny: "MM-DD" → {"main": najpopularniejsze, "other": pozostałe}.
+NAME_DAYS: dict[str, dict[str, list[str]]] = load_json("name_days.json")
